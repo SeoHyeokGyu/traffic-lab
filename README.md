@@ -10,6 +10,8 @@
 
 **📄 기능 상세 명세**: [docs/features.md](docs/features.md)
 
+**🧩 시나리오 모듈과 도메인 템플릿 (초안)**: [docs/scenario-modules.md](docs/scenario-modules.md)
+
 ---
 
 ## 왜 만드는가
