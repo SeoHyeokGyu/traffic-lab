@@ -12,8 +12,6 @@
 
 **📋 시나리오 후보 (검토 중)**: [docs/scenario-candidates.md](docs/scenario-candidates.md)
 
-**🧩 시나리오 모듈과 도메인 템플릿 (초안)**: [docs/scenario-modules.md](docs/scenario-modules.md)
-
 ---
 
 ## 왜 만드는가
