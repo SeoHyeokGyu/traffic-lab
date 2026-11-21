@@ -8,6 +8,8 @@
 ![Spring Cloud](https://img.shields.io/badge/Spring%20Cloud-Gateway%20·%20Eureka%20·%20Config-6DB33F.svg)
 ![Kafka](https://img.shields.io/badge/Kafka-event--driven-black.svg)
 
+**📄 기능 상세 명세**: [docs/specs/features.md](docs/specs/features.md)
+
 ---
 
 ## 왜 만드는가
