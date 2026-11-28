@@ -12,7 +12,7 @@
 
 **📋 시나리오 후보와 평가**: [docs/scenario-candidates.md](docs/scenario-candidates.md)
 
-**로드맵**: [docs/roadmap.md](docs/roadmap.md)
+**로드맵**: [docs/roadmap.md](docs/roadmap.md) · **마일스톤**: [docs/milestones.md](docs/milestones.md)
 
 ---
 
@@ -205,7 +205,7 @@ Prometheus · Grafana · Zipkin(관측).
 | 13 | 안정화 | 안전장치 전체 점검, 녹화 재생 모드와 재생 화면 (**최소 완료 기준**) |
 | 14~16 | 마무리 | 확장 시나리오(선택), 문서, 블로그, 시연 영상 |
 
-담당별 작업, 선후 관계, 늦어질 때 범위를 줄이는 순서는 [로드맵](docs/roadmap.md)에 있다. 화면 목록과 담당은 [기능 상세 명세 §6](docs/features.md#6-화면-목록)에 있다. 3~4주차에 목업 SSE로 차트를 먼저 띄워, 백엔드가 완성되기 전에 지표 스키마와 화면 쪽 위험을 줄인다.
+담당별 작업, 선후 관계, 늦어질 때 범위를 줄이는 순서는 [로드맵](docs/roadmap.md)에, 단계별 완료 기준과 진행 상태는 [마일스톤](docs/milestones.md)에 있다. 화면 목록과 담당은 [기능 상세 명세 §6](docs/features.md#6-화면-목록)에 있다. 3~4주차에 목업 SSE로 차트를 먼저 띄워, 백엔드가 완성되기 전에 지표 스키마와 화면 쪽 위험을 줄인다.
 
 5~7주차 데모가 늦어지면 마감을 미루지 않고 범위를 줄인다. 13주차에는 새 기능을 추가하지 않고 안정화만 한다.
 확장 시나리오는 최소 완료 기준을 채운 경우에만 14주차부터 진행한다.
