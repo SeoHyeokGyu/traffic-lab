@@ -72,7 +72,7 @@
 ## 아키텍처
 
 ```mermaid
-flowchart LR
+flowchart TB
     UI[lab-ui<br>시나리오 선택 · 실시간 차트 · 비교]
     GW[gateway<br>Spring Cloud Gateway]
     EXP[experiment-service<br>실험 실행 · 결과 저장]
