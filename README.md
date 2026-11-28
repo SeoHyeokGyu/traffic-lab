@@ -102,6 +102,7 @@ flowchart LR
 
 플랫폼 서비스(gateway, experiment-service, load-runner, metrics-pipeline, fault-injector)는 시나리오와 무관하게 유지된다.
 대상 서비스 묶음은 초안 시나리오 기준이며 시나리오가 확정되면 바뀐다.
+플랫폼 서비스를 몇 개로 둘지, 플랫폼 API를 부하와 다른 진입점으로 받을지는 검토 중이다([결정 필요 사항](docs/features.md#9-결정-필요-사항) #8 ~ #10).
 
 부하는 실제 사용자 요청과 같은 경로로 Gateway를 거쳐 대상 서비스에 들어간다. 입장 토큰 검증과 rate limit(토큰 버킷 전략)이
 Gateway에서 동작하기 때문이다.
@@ -210,9 +211,11 @@ Prometheus · Grafana · Zipkin(관측).
 
 ```
 traffic-lab/
-├── backend/          # Gradle 멀티모듈 (gateway, discovery, config, 각 서비스)
+├── platform/         # Gradle 멀티모듈 (gateway, discovery, config, 플랫폼 서비스, 시나리오 계약)
+├── scenarios/        # 시나리오별 모듈 (대상 서비스, 부하 스크립트, 설정 정의)
 ├── frontend/         # lab-ui
-├── load/             # 부하 스크립트 (k6를 쓰기로 정한 경우)
-├── deploy/           # Docker Compose, Prometheus · Grafana 설정
+├── infra/            # Docker Compose, Toxiproxy, Prometheus · Grafana 설정
 └── docs/             # 설계 문서, 시나리오 명세, 실험 결과
 ```
+
+초안이다. 플랫폼과 시나리오를 나누는 기준과 시나리오 계약은 [기능 상세 명세 §7.1](docs/features.md#71-코드-구조와-배포-단위-초안)에 있다.
