@@ -218,7 +218,8 @@ traffic-lab/
 ├── scenarios/        # 시나리오별 모듈 (대상 서비스, 부하 스크립트, 설정 정의)
 ├── frontend/         # lab-ui
 ├── infra/            # Docker Compose, Toxiproxy, Prometheus · Grafana 설정
-└── docs/             # 설계 문서, 시나리오 명세, 실험 결과
+└── docs/             # 계획 문서 (기능 상세 명세, 시나리오 후보, 로드맵, 마일스톤)
+    └── deliverables/ # 산출물 (결정 기록, 실험 결과 보고서, 실행 가이드 등)
 ```
 
 초안이다. 플랫폼과 시나리오를 나누는 기준과 시나리오 계약은 [기능 상세 명세 §7.1](docs/features.md#71-코드-구조와-배포-단위-초안)에 있다.
