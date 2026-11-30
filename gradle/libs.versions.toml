@@ -1,0 +1,9 @@
+# Boot, Cloud 버전은 여기서만 정한다. (결정 기록 001)
+[versions]
+java = "25"
+spring-boot = "4.2.0"
+spring-cloud = "2026.0.0"
+
+[libraries]
+spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }
+spring-cloud-bom = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "spring-cloud" }

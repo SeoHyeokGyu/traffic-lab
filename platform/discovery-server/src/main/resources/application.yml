@@ -1,0 +1,23 @@
+# Config 서버에 기대지 않는다(순환 방지). 관리 포트 설정은 config-repo/application.yml 과 같은 값을 직접 둔다.
+spring:
+  application:
+    name: discovery-server
+
+server:
+  port: 8761
+
+eureka:
+  client:
+    register-with-eureka: false
+    fetch-registry: false
+
+management:
+  server:
+    port: 9090
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}

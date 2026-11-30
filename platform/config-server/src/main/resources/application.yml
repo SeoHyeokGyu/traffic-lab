@@ -1,0 +1,25 @@
+spring:
+  application:
+    name: config-server
+  profiles:
+    active: native
+  cloud:
+    config:
+      server:
+        native:
+          # Compose 가 infra/config-repo 를 이 경로에 마운트한다.
+          search-locations: ${CONFIG_REPO_PATH:file:/config-repo}
+
+server:
+  port: 8888
+
+management:
+  server:
+    port: 9090
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
