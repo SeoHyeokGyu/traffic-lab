@@ -1,0 +1,15 @@
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: false
+          routes:
+            - id: sample
+              uri: lb://sample-service
+              predicates:
+                - Path=/sample/**
+              filters:
+                - StripPrefix=1

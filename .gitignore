@@ -24,3 +24,6 @@ dist/
 # Load test output
 results/
 *.log
+
+# Gradle (buildSrc, Kotlin)
+.kotlin/
