@@ -148,7 +148,7 @@ M1에서는 서버 밖에 여는 포트가 없다. 공개 포트는 이후 플�
 - Dockerfile 하나(`infra/docker/spring-service.Dockerfile`)를 모든 서비스가 같이 쓴다. 빌드 인자로 모듈 경로를 받는다.
   JDK 이미지에서 Gradle로 빌드하고, JRE 이미지(Java 25, ARM 지원)로 실행한다.
 - M1 배포: 서버에서 저장소를 받아 `docker compose --profile sample up -d --build`. ARM 서버에서 직접 빌드하므로 아키텍처 문제가 없다.
-- 이후 CI/CD 항목은 같은 Dockerfile을 ARM 러너에서 빌드해 레지스트리에 올리고, 서버는 받아서 띄우기만 하도록 바꾼다. Compose 파일에 `build`와 `image`를 같이 적어 두면 두 방식을 모두 쓸 수 있다.
+- 이후 CI/CD 항목도 레지스트리 없이 서버에서 빌드한다. GitHub Actions가 SSH로 배포 스크립트를 부른다([결정 기록 013](../deliverables/decisions/013-deploy-build-on-server.md)). Compose 파일에 `build`와 `image`를 같이 적어 두어, 나중에 레지스트리로 옮겨도 Compose는 그대로 쓴다.
 - 기동 순서: `discovery-server`와 `config-server`가 정상(health)이 된 뒤 `gateway`와 `sample-service`를 띄운다. 재시작 정책은 `on-failure`.
 - 자원 상한: 측정 원칙(README)에 따라 네 컨테이너 모두 CPU · 메모리 상한을 둔다. JVM은 `-XX:MaxRAMPercentage`로 컨테이너 메모리에 맞춘다.
   컨테이너당 메모리 512MB, CPU 0.5개로 시작한다. **이 수치는 추측이며** 3~4주차 기준 측정에서 다시 정한다([로드맵 §6](../roadmap.md#6-일정-위험) 서버 메모리 위험, §9 #8).
