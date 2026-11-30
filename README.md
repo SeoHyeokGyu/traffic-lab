@@ -108,7 +108,7 @@ flowchart TB
 플랫폼 서비스를 몇 개로 둘지는 검토 중이다([결정 필요 사항](docs/features.md#9-결정-필요-사항) #8, #9).
 
 화면과 플랫폼 API는 진입점(`edge`)으로 들어오고, 부하는 Gateway로 들어간다. 부하용 Gateway가 포화돼도 취소와 킬 스위치가 동작하게 하려는 것이다([결정 기록 003](docs/deliverables/decisions/003-platform-api-entry.md)).
-서버 밖에 공개하는 것은 진입점뿐이다. 부하용 Gateway는 서버 안의 부하 생성기만 호출한다.
+서버 밖에 공개하는 것은 진입점뿐이다. 부하용 Gateway는 서버 안의 부하 생성기만 호출한다. 구간별 설명은 [요청 경로와 구간](docs/design/request-paths.md)에 있다.
 
 부하는 실제 사용자 요청과 같은 경로로 Gateway를 거쳐 대상 서비스에 들어간다. 티켓 예매의 입장 토큰 검증이
 Gateway에서 동작하기 때문이다. 장애 주입(Toxiproxy)은 `order-service`와 `external-mock` 사이에 넣는다.
