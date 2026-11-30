@@ -13,6 +13,28 @@
 
 ## 요약
 
+```mermaid
+gantt
+    %% 2006-01-01은 주차를 계산하려고 넣은 가짜 시작일이다. 실제 일정 날짜가 아니다.
+    dateFormat YYYY-MM-DD
+    axisFormat %U주차
+    tickInterval 1week
+    todayMarker off
+    section 단계
+    M1 설계 · 인프라      :m1, 2006-01-01, 2w
+    M2 시나리오 시작      :m2, after m1, 2w
+    M3 MVP (1차 데모)     :m3, after m2, 3w
+    M4 시나리오 완성      :m4, after m3, 3w
+    M5 관측 · 검증        :m5, after m4, 2w
+    M6 안정화             :crit, m6, after m5, 1w
+    M7 마무리             :m7, after m6, 3w
+    section 점검
+    1차 데모              :milestone, after m3, 0d
+    최소 완료 기준        :milestone, after m6, 0d
+```
+
+축의 "N주차"는 그 주가 시작하는 지점이다. 점검 표시는 앞 단계가 끝나는 시점(7주차 끝, 13주차 끝)에 있다.
+
 | # | 주차 | 마일스톤 | 목표 | 상태 |
 | --- | --- | --- | --- | --- |
 | M1 | 1~2 | 설계 · 인프라 | 만들 것을 합의하고 인프라와 화면 뼈대를 배포한다 | 시작 전 |
