@@ -76,7 +76,8 @@
 ```mermaid
 flowchart TB
     UI[lab-ui<br>시나리오 선택 · 실시간 차트 · 비교]
-    GW[gateway<br>Spring Cloud Gateway]
+    EDGE[edge<br>플랫폼 진입점 · 리버스 프록시]
+    GW[gateway<br>부하용 Spring Cloud Gateway]
     EXP[experiment-service<br>실험 실행 · 결과 저장]
     RUN[load-runner<br>부하 생성]
     MET[metrics-pipeline<br>지표 수집 → SSE]
@@ -89,7 +90,7 @@ flowchart TB
         EXT[external-mock<br>모의 결제 · 가게 · 배달]
     end
 
-    UI --> GW --> EXP
+    UI --> EDGE --> EXP
     EXP --> RUN
     RUN -- 부하 --> GW
     GW --> Targets
@@ -102,9 +103,12 @@ flowchart TB
 
 실선은 요청과 제어의 흐름이다. 점선은 지표 경로이며 화살표는 호출하는 방향이다. 지표 데이터는 화살표 반대로, 대상 서비스와 부하 생성기에서 화면 쪽으로 흐른다.
 
-플랫폼 서비스(gateway, experiment-service, load-runner, metrics-pipeline, fault-injector)는 시나리오와 무관하게 유지된다.
+플랫폼 서비스(edge, gateway, experiment-service, load-runner, metrics-pipeline, fault-injector)는 시나리오와 무관하게 유지된다.
 대상 서비스 묶음은 1차 개발 시나리오(조합 D) 기준이며 서비스 이름은 가칭이다. 실험이 도는 동안에는 그 시나리오의 대상 서비스만 띄운다.
-플랫폼 서비스를 몇 개로 둘지, 플랫폼 API를 부하와 다른 진입점으로 받을지는 검토 중이다([결정 필요 사항](docs/features.md#9-결정-필요-사항) #8 ~ #10).
+플랫폼 서비스를 몇 개로 둘지는 검토 중이다([결정 필요 사항](docs/features.md#9-결정-필요-사항) #8, #9).
+
+화면과 플랫폼 API는 진입점(`edge`)으로 들어오고, 부하는 Gateway로 들어간다. 부하용 Gateway가 포화돼도 취소와 킬 스위치가 동작하게 하려는 것이다([결정 기록 003](docs/deliverables/decisions/003-platform-api-entry.md)).
+서버 밖에 공개하는 것은 진입점뿐이다. 부하용 Gateway는 서버 안의 부하 생성기만 호출한다.
 
 부하는 실제 사용자 요청과 같은 경로로 Gateway를 거쳐 대상 서비스에 들어간다. 티켓 예매의 입장 토큰 검증이
 Gateway에서 동작하기 때문이다. 장애 주입(Toxiproxy)은 `order-service`와 `external-mock` 사이에 넣는다.
@@ -118,9 +122,10 @@ Prometheus · Grafana · Zipkin(관측).
 
 | 서비스 | 역할 |
 | --- | --- |
-| `gateway` | 라우팅, 인증, rate limit, 상관관계 ID |
-| `discovery` | Eureka 서버 |
-| `config` | Spring Cloud Config 서버 |
+| `edge` | 플랫폼 진입점. 화면 정적 파일과 플랫폼 API(`/api/**`)를 받는 리버스 프록시 |
+| `gateway` | 부하 경로의 라우팅, 입장 토큰 검증, rate limit, 상관관계 ID |
+| `discovery-server` | Eureka 서버 |
+| `config-server` | Spring Cloud Config 서버 |
 | `experiment-service` | 실험 정의·실행·종료, 실행 이력과 결과 저장, 동시 실행 제어 |
 | `load-runner` | 시나리오별 부하 생성 (k6 또는 가상 스레드 기반 자체 구현, [결정 필요 사항](docs/features.md#9-결정-필요-사항) #2) |
 | `metrics-pipeline` | 지표를 모아 실행 단위로 SSE 전송 (수집 경로는 Prometheus 조회 · Kafka 전송 · 혼합 중 미정, [결정 필요 사항](docs/features.md#9-결정-필요-사항) #3) |
@@ -136,9 +141,9 @@ Prometheus · Grafana · Zipkin(관측).
 | 영역 | 기술 | 사용 이유 |
 | --- | --- | --- |
 | 백엔드 | Java 25 | 가상 스레드로 부하 생성, 대기열 순번 확인 같은 대량 동시 I/O를 스레드 풀 튜닝 없이 처리한다. 최신 LTS |
-| | Spring Boot 4.1 | 팀이 Carix에서 써 본 버전. Micrometer 기반 지표·추적이 기본으로 통합된다 |
+| | Spring Boot 4.2 | Spring Cloud 2026.0과 짝을 맞춘다. Micrometer 기반 지표·추적이 기본으로 통합된다 |
 | | Gradle 멀티모듈 | 서비스 여러 개를 한 저장소에서 관리하고, `runId` 전파·이벤트 스키마 같은 공통 모듈을 모든 서비스가 같이 쓴다 |
-| Spring Cloud | Gateway | 인증, 대기열 입장 토큰 검증, 상관관계 ID를 요청이 몰리는 앞단 한 곳에서 처리한다. rate limit(토큰 버킷 전략)은 P1이다. Redis 토큰 버킷 rate limit은 WebFlux 판에만 있어 구현 방식은 [결정 필요 사항](docs/features.md#9-결정-필요-사항) #7 |
+| Spring Cloud | Gateway | 대기열 입장 토큰 검증, 상관관계 ID를 부하가 몰리는 앞단 한 곳에서 처리한다. rate limit(토큰 버킷 전략)은 P1이다. Redis 토큰 버킷 rate limit이 있는 WebFlux 판을 쓴다([결정 기록 002](docs/deliverables/decisions/002-gateway-webflux.md)) |
 | | Eureka | 서비스 인스턴스를 늘리거나 줄여도 주소 수정 없이 라우팅된다. 인스턴스 수를 바꿔가며 실험할 때 필요하다 |
 | | Config | 전략별 설정값과 실행 상한을 재배포 없이 바꾸고, 어떤 설정으로 실행했는지 기록으로 남긴다 |
 | | OpenFeign | 서비스 간 동기 호출을 인터페이스 선언만으로 작성하고, Resilience4j를 붙이기 쉽다 |
@@ -155,9 +160,7 @@ Prometheus · Grafana · Zipkin(관측).
 | 배포 | Docker Compose | VM 한 대에서 전체 구성을 재현하고, 컨테이너마다 CPU·메모리 상한을 고정한다(측정 원칙) |
 | | GitHub Actions, OCI | Carix에서 쓰던 ARM 러너 빌드·배포 흐름을 재사용한다 |
 
-버전은 스캐폴드 시점에 확정한다. 2026-11-27 기준 Spring Boot 최신 GA는 4.2.0이다. Spring Cloud 릴리스 트레인은
-2025.1.x가 Boot 4.0.x, 2026.0.0이 Boot 4.2.0 기준으로 빌드돼 있어 Boot 4.1에 맞춰 빌드된 트레인이 따로 없다.
-4.1을 유지할지 4.2 + 2026.0.0으로 올릴지는 스캐폴드 때 호환성을 확인해 정한다.
+버전은 Java 25, Spring Boot 4.2.x, Spring Cloud 2026.0.x로 정했다. 선택지와 이유는 [결정 기록 001](docs/deliverables/decisions/001-spring-versions.md)에 있다.
 
 ## 측정 원칙
 
@@ -213,7 +216,7 @@ Prometheus · Grafana · Zipkin(관측).
 
 ```
 traffic-lab/
-├── platform/         # Gradle 멀티모듈 (gateway, discovery, config, 플랫폼 서비스, 시나리오 계약)
+├── platform/         # Gradle 멀티모듈 (gateway, discovery-server, config-server, 플랫폼 서비스, 시나리오 계약)
 ├── scenarios/        # 시나리오별 모듈 (대상 서비스, 부하 스크립트, 설정 정의)
 ├── frontend/         # lab-ui
 ├── infra/            # Docker Compose, Toxiproxy, Prometheus · Grafana 설정
