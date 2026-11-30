@@ -19,27 +19,27 @@
 
 **하지 않는 것**
 - CI/CD 자동 배포: A의 다음 항목이다. 이번에는 서버에서 직접 빌드해 띄운다. 단, 이후 GitHub Actions ARM 러너가 같은 Dockerfile로 이미지를 빌드할 수 있게 만든다.
-- 플랫폼 API 진입점(§9 #10): 별도 항목이다. 이 Gateway에는 플랫폼 API 라우트를 넣지 않는다는 제약만 지킨다.
+- 플랫폼 API 진입점: 별도 진입점으로 정했고([결정 기록 003](../deliverables/decisions/003-platform-api-entry.md)) 구성은 A의 별도 항목이다. 이 설계는 Gateway에 플랫폼 API 라우트를 넣지 않고, Gateway를 서버 밖에 열지 않는다.
 - 설정 실시간 반영(`/actuator/refresh`, Bus): M1은 기동할 때 한 번 읽는다.
 - DB, Redis, Kafka 등 데이터 저장소: C의 Compose 항목이다.
 - 인증: §4.11은 M2 이후다.
 
-**실패로 보는 것:** 서버 밖에서 Eureka 화면이나 Config 서버에 바로 접속할 수 있으면, 다른 항목을 모두 만족해도 완료로 보지 않는다. Config에는 이후 허용 목록(§4.11)이 들어간다.
+**실패로 보는 것:** 서버 밖에서 Eureka 화면, Config 서버, 부하용 Gateway에 바로 접속할 수 있으면, 다른 항목을 모두 만족해도 완료로 보지 않는다. Config에는 이후 허용 목록(§4.11)이 들어간다.
 
-## 3. 버전 (1주차 결정 대상)
+## 3. 버전
 
-[README 기술 스택](../../README.md#기술-스택-예정)은 Spring Boot 4.1이고, 4.1에 맞는 Spring Cloud 트레인이 없다고 적혀 있다.
+**정함:** Java 25, Spring Boot 4.2.x, Spring Cloud 2026.0.x ([결정 기록 001](../deliverables/decisions/001-spring-versions.md)). 아래는 결정할 때 본 자료다.
+
 2026-11 기준으로 확인한 사실:
 - Spring Cloud 2025.1.x는 Boot 4.0.x, 그리고 2025.1.2부터 4.1.x를 지원한다 ([호환 표](https://spring.io/projects/spring-cloud)).
 - Spring Cloud 2026.0.0은 2026-11-20에 GA가 됐고 Boot 4.2.0 기준이다. Config, Gateway, Eureka의 보안 수정이 함께 들어갔다. 2025.1.x에도 같은 수정이 나왔는지는 발표에 없다 ([발표](https://spring.io/blog/2026/11/20/spring-cloud-2026-0-0-has-been-released/)).
 
 | 안 | 구성 | 판단 |
 | --- | --- | --- |
-| 1 (제안) | Java 25, Spring Boot 4.2.x, Spring Cloud 2026.0.x | 이 설계가 쓰는 Gateway, Eureka, Config의 보안 수정이 들어 있다. 16주 동안 지원이 이어지는 최신 트레인이다. 출시 직후라 서드파티 라이브러리 호환을 먼저 만날 수 있다 |
+| 1 (채택) | Java 25, Spring Boot 4.2.x, Spring Cloud 2026.0.x | 이 설계가 쓰는 Gateway, Eureka, Config의 보안 수정이 들어 있다. 16주 동안 지원이 이어지는 최신 트레인이다. 출시 직후라 서드파티 라이브러리 호환을 먼저 만날 수 있다 |
 | 2 | Java 25, Spring Boot 4.1.x, Spring Cloud 2025.1.x 최신 패치 | README의 Boot 4.1(팀이 써 본 버전)과 맞는다. 위 보안 수정이 이 줄에 나왔는지 확인한 뒤에 고른다 |
 
-스캐폴드할 때 [Spring Cloud 릴리스 페이지](https://spring.io/projects/spring-cloud)에서 정확한 패치 버전을 확인하고 결정 기록(`docs/deliverables/decisions/`)에 남긴다.
-결정되면 README의 버전 문장도 고친다.
+정확한 패치 버전은 스캐폴드할 때 [Spring Cloud 릴리스 페이지](https://spring.io/projects/spring-cloud)에서 확인한다.
 
 ## 4. 모듈
 
@@ -76,11 +76,12 @@ traffic-lab/
 | --- | --- | --- | --- | --- |
 | `discovery-server` | `platform:discovery-server` | 8761 | 안 함. `127.0.0.1:8761`에만 바인딩 | 자기 `application.yml` |
 | `config-server` | `platform:config-server` | 8888 | 안 함. `127.0.0.1:8888`에만 바인딩 | 자기 `application.yml` |
-| `gateway` | `platform:gateway` | 8080 | **함** (유일한 공개 포트) | Config |
+| `gateway` | `platform:gateway` | 8080 | 안 함. `127.0.0.1:8080`에만 바인딩. 부하는 서버 안의 k6만 보낸다 | Config |
 | `sample-service` | `scenarios:sample:services:sample-service` | 8080 | 안 함. 호스트 포트 없음 | Config |
 
+M1에서는 서버 밖에 여는 포트가 없다. 공개 포트는 이후 플랫폼 진입점(`edge`) 하나뿐이다.
 모든 서비스는 관리 포트를 9090으로 분리한다(`management.server.port`). 9090은 어떤 서비스도 호스트에 열지 않는다.
-이렇게 하면 Gateway의 공개 포트로 actuator가 노출되지 않는다.
+이렇게 하면 Gateway 포트로 actuator가 노출되지 않는다.
 
 ### 5.1 Eureka 서버
 
@@ -106,8 +107,7 @@ traffic-lab/
 
 ### 5.3 Gateway
 
-- WebFlux 판을 쓴다(§9 #7 권장안을 따름). 이 결정에 기대는 것: 스타터 `spring-cloud-starter-gateway-server-webflux`, 설정 접두어 `spring.cloud.gateway.server.webflux.*`.
-  #7이 WebMVC로 정해지면 이 두 가지와 라우트 설정 형식이 바뀐다.
+- WebFlux 판을 쓴다([결정 기록 002](../deliverables/decisions/002-gateway-webflux.md)). 이 결정에 기대는 것: 스타터 `spring-cloud-starter-gateway-server-webflux`, 설정 접두어 `spring.cloud.gateway.server.webflux.*`.
 - 라우트는 Config(`gateway.yml`)에 둔다. `/sample/**` → `lb://sample-service`, 앞의 `/sample`을 떼고 넘긴다.
   예전 키 `spring.cloud.gateway.routes`가 아니라 `spring.cloud.gateway.server.webflux.routes` 아래에 적는다 ([Gateway WebFlux 설정](https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webflux/configuration.html)).
 
@@ -152,7 +152,7 @@ traffic-lab/
 - 기동 순서: `discovery-server`와 `config-server`가 정상(health)이 된 뒤 `gateway`와 `sample-service`를 띄운다. 재시작 정책은 `on-failure`.
 - 자원 상한: 측정 원칙(README)에 따라 네 컨테이너 모두 CPU · 메모리 상한을 둔다. JVM은 `-XX:MaxRAMPercentage`로 컨테이너 메모리에 맞춘다.
   컨테이너당 메모리 512MB, CPU 0.5개로 시작한다. **이 수치는 추측이며** 3~4주차 기준 측정에서 다시 정한다([로드맵 §6](../roadmap.md#6-일정-위험) 서버 메모리 위험, §9 #8).
-- 서버 방화벽(OCI 보안 목록)은 Gateway 포트만 연다.
+- 서버 방화벽(OCI 보안 목록)은 M1에서 SSH만 연다. 진입점이 생기면 그 포트를 추가한다.
 
 ## 8. 확인 방법
 
@@ -162,11 +162,11 @@ traffic-lab/
 | --- | --- | --- | --- |
 | 1 | Eureka 등록 | `ssh -L 8761:127.0.0.1:8761 <서버>` 후 브라우저로 `http://localhost:8761` | `GATEWAY`, `SAMPLE-SERVICE`가 UP |
 | 2 | Config 제공 | 서버에서 `curl -s localhost:8888/sample-service/default` | `sample.greeting` 값이 보임 |
-| 3 | Gateway 경유 응답 | 서버 밖에서 `curl http://<서버>:8080/sample/hello` | `greeting`이 2번 값과 같음 |
+| 3 | Gateway 경유 응답 | 서버에서 `curl localhost:8080/sample/hello` | `greeting`이 2번 값과 같음 |
 | 4 | 값이 Config에서 옴 | `config-repo/sample-service.yml`의 값을 바꾸고 `docker compose restart sample-service` 후 3번 반복 | 바뀐 값이 나옴 |
 | 5 | 로드밸런싱 | `docker compose --profile sample up -d --scale sample-service=2` 후 3번을 여러 번 | `instance`가 번갈아 나옴 (Eureka 반영에 수십 초) |
 | 6 | 지표 노출 | `docker compose exec gateway curl -s sample-service:9090/actuator/prometheus` | `jvm_`, `http_server_requests` 지표가 나옴. 이후 C의 Prometheus 화면에서 대상이 UP |
-| 7 | 외부 차단 | 서버 밖에서 `curl http://<서버>:8761`, `:8888`, `:9090` | 모두 연결 안 됨 |
+| 7 | 외부 차단 | 서버 밖에서 `curl http://<서버>:8080`, `:8761`, `:8888`, `:9090` | 모두 연결 안 됨 |
 
 1~4, 7번을 통과하면 M1 A 첫 항목을 체크한다. 5번은 이후 인스턴스 수 실험의 바탕이라 같이 확인한다. 6번은 C의 항목과 함께 체크한다.
 
