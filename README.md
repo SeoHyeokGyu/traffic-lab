@@ -80,8 +80,8 @@ flowchart TB
     GW[gateway<br>부하용 Spring Cloud Gateway]
     EXP[experiment-service<br>실험 실행 · 결과 저장]
     RUN[load-runner<br>부하 생성]
-    MET[metrics-pipeline<br>지표 수집 → SSE]
-    FAULT[fault-injector<br>Toxiproxy]
+    MET[지표 모듈<br>experiment-service 안 · 지표 수집 → SSE]
+    FAULT[장애 주입 모듈<br>experiment-service 안 · Toxiproxy]
 
     subgraph Targets[시나리오 대상 서비스]
         TIC[ticketing-service<br>티켓 예매]
@@ -103,9 +103,9 @@ flowchart TB
 
 실선은 요청과 제어의 흐름이다. 점선은 지표 경로이며 화살표는 호출하는 방향이다. 지표 데이터는 화살표 반대로, 대상 서비스와 부하 생성기에서 화면 쪽으로 흐른다.
 
-플랫폼 서비스(edge, gateway, experiment-service, load-runner, metrics-pipeline, fault-injector)는 시나리오와 무관하게 유지된다.
+플랫폼 서비스(edge, gateway, experiment-service, load-runner)는 시나리오와 무관하게 유지된다. 지표 수집과 장애 주입은 `experiment-service` 안의 모듈로 시작한다([결정 기록 010](docs/deliverables/decisions/010-platform-service-count.md)).
 대상 서비스 묶음은 1차 개발 시나리오(조합 D) 기준이며 서비스 이름은 가칭이다. 실험이 도는 동안에는 그 시나리오의 대상 서비스만 띄운다.
-플랫폼 서비스를 몇 개로 둘지는 검토 중이다([결정 필요 사항](docs/features.md#9-결정-필요-사항) #8, #9).
+대상 서비스는 시나리오마다 따로 두고 서로 공유하지 않는다([결정 기록 009](docs/deliverables/decisions/009-target-service-ownership.md)).
 
 화면과 플랫폼 API는 진입점(`edge`)으로 들어오고, 부하는 Gateway로 들어간다. 부하용 Gateway가 포화돼도 취소와 킬 스위치가 동작하게 하려는 것이다([결정 기록 003](docs/deliverables/decisions/003-platform-api-entry.md)).
 서버 밖에 공개하는 것은 진입점뿐이다. 부하용 Gateway는 서버 안의 부하 생성기만 호출한다. 구간별 설명은 [요청 경로와 구간](docs/design/request-paths.md)에 있다.
@@ -126,10 +126,8 @@ Prometheus · Grafana · Zipkin(관측).
 | `gateway` | 부하 경로의 라우팅, 입장 토큰 검증, rate limit, 상관관계 ID |
 | `discovery-server` | Eureka 서버 |
 | `config-server` | Spring Cloud Config 서버 |
-| `experiment-service` | 실험 정의·실행·종료, 실행 이력과 결과 저장, 동시 실행 제어 |
-| `load-runner` | 시나리오별 부하 생성 (k6 또는 가상 스레드 기반 자체 구현, [결정 필요 사항](docs/features.md#9-결정-필요-사항) #2) |
-| `metrics-pipeline` | 지표를 모아 실행 단위로 SSE 전송 (수집 경로는 Prometheus 조회 · Kafka 전송 · 혼합 중 미정, [결정 필요 사항](docs/features.md#9-결정-필요-사항) #3) |
-| `fault-injector` | Toxiproxy로 지연·실패 주입 |
+| `experiment-service` | 실험 정의·실행·종료, 실행 이력과 결과 저장, 동시 실행 제어. 지표 모듈(요청 지표와 서버 지표를 모아 실행 단위로 SSE 전송)과 장애 주입 모듈(Toxiproxy로 지연·실패 주입)을 안에 둔다 |
+| `load-runner` | k6 프로세스를 띄우고 멈추며, 요청 지표를 1초 단위로 집계해 넘긴다([결정 기록 006](docs/deliverables/decisions/006-load-generator.md), [007](docs/deliverables/decisions/007-metrics-path.md)) |
 | `ticketing-service` | 티켓 예매 시나리오 대상 (대기열, 좌석 점유, 결제) |
 | `subscription-service` | 공모주 청약 시나리오 대상 (접수, 배정 배치) |
 | `order-service` | 배달 주문 시나리오 대상 (외부 호출 보호 전략) |
