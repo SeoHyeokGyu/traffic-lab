@@ -1,5 +1,5 @@
 # A 담당: discovery-server, config-server, gateway, sample-service
-# 호스트 포트는 127.0.0.1 에만 바인딩한다. 관리 포트 9090 은 어디에도 게시하지 않는다.
+# 호스트 포트는 127.0.0.1 에만 바인딩한다. 서버에서 포트가 겹치면 infra/.env 로 바꾼다(예: CONFIG_HOST_PORT=18888). 관리 포트 9090 은 어디에도 게시하지 않는다.
 # 자원 상한(512m, 0.5 CPU)은 추측이며 3~4주차 기준 측정에서 다시 정한다.
 
 x-spring-service: &spring-service
@@ -24,7 +24,7 @@ services:
         MODULE: platform/discovery-server
     image: traffic-lab/discovery-server:dev
     ports:
-      - "127.0.0.1:8761:8761"
+      - "127.0.0.1:${DISCOVERY_HOST_PORT:-8761}:8761"
     healthcheck: *healthcheck
 
   config-server:
@@ -36,7 +36,7 @@ services:
         MODULE: platform/config-server
     image: traffic-lab/config-server:dev
     ports:
-      - "127.0.0.1:8888:8888"
+      - "127.0.0.1:${CONFIG_HOST_PORT:-8888}:8888"
     volumes:
       - ./config-repo:/config-repo:ro
     healthcheck: *healthcheck
@@ -50,7 +50,7 @@ services:
         MODULE: platform/gateway
     image: traffic-lab/gateway:dev
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"
     depends_on:
       discovery-server:
         condition: service_healthy
