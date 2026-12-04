@@ -65,9 +65,9 @@ gantt
 - [ ] 각자 맡은 시나리오의 테이블을 데이터 모델 초안(`docs/deliverables/data-model.md`)에 적음. 정합성 검증식이 쓰는 컬럼이 모두 있음
 
 **A**
-- [ ] Gateway · Eureka · Config가 서버에 배포됨. 샘플 서비스 하나가 Eureka에 등록되고 Config에서 설정을 받아 Gateway를 거쳐 응답함
-- [ ] `main`에 반영하면 백엔드 이미지가 빌드돼 서버에 자동 배포됨
-- [ ] 플랫폼 API 진입점이 #10 결정대로 구성됨
+- [x] Gateway · Eureka · Config가 서버에 배포됨. 샘플 서비스 하나가 Eureka에 등록되고 Config에서 설정을 받아 Gateway를 거쳐 응답함
+- [x] `main`에 반영하면 백엔드 이미지가 빌드돼 서버에 자동 배포됨
+- [x] 플랫폼 API 진입점이 #10 결정대로 구성됨
 - [ ] 시나리오 계약(`manifest`, `prepare`, `postprocess`, `verify`, `reset`)과 실험 실행 API가 OpenAPI 파일로 저장소에 있고, B와 C가 자기 시나리오로 표현되는지 검토해 승인함
 - [ ] 지표 · SSE 메시지 스키마가 저장소에 있음. 공통 지표(§4.3) 전부와 응답 분류 네 가지를 담고, 시나리오 지표를 붙이는 방법이 정해져 있음. TypeScript 타입이 함께 있음
 
