@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>traffic-lab</title>
+</head>
+<body>
+  <!-- 프런트엔드 빌드가 들어오기 전 확인용 페이지 -->
+  <h1>traffic-lab</h1>
+  <p>SSE 확인: <button id="start" type="button">시작</button></p>
+  <pre id="log"></pre>
+  <script>
+    document.getElementById('start').addEventListener('click', () => {
+      const log = document.getElementById('log');
+      const source = new EventSource('/api/dev/ticks');
+      source.addEventListener('tick', (event) => {
+        const { second, sentAt } = JSON.parse(event.data);
+        log.textContent += `${second}s sent=${sentAt} received=${new Date().toISOString()}\n`;
+      });
+      source.addEventListener('error', () => source.close());
+    });
+  </script>
+</body>
+</html>
