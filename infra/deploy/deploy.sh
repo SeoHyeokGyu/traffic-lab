@@ -6,8 +6,8 @@
 # 설정이 이 스크립트만 실행되게 한다. 접속한 쪽이 보낸 명령은 무시된다.
 #
 # 이미지는 커밋 해시로 태그한다. 되돌릴 때:
-#   IMAGE_TAG=<이전 해시> docker compose -f infra/compose.yaml up -d
-# 띄울 profile 은 infra/.env 의 COMPOSE_PROFILES 로 정한다.
+#   cd infra && IMAGE_TAG=<이전 해시> docker compose up -d
+# 띄울 profile 과 Compose 파일은 infra/.env 의 COMPOSE_PROFILES, COMPOSE_FILE 로 정한다.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -29,7 +29,9 @@ fi
 
 # NOTE: 실험 중 배포 금지 확인(결정 013)은 플랫폼 API가 생기면 여기에 넣는다.
 
-COMPOSE=(docker compose -f "$REPO_DIR/infra/compose.yaml")
+# -f 를 주지 않아야 infra/.env 의 COMPOSE_FILE 이 적용된다.
+cd "$REPO_DIR/infra"
+COMPOSE=(docker compose)
 IMAGE_TAG="$(git rev-parse --short=12 HEAD)"
 export IMAGE_TAG
 export COMPOSE_BAKE=false

@@ -1,4 +1,4 @@
-# A 담당: discovery-server, config-server, gateway, sample-service
+# A 담당: discovery-server, config-server, gateway, experiment-service, edge, sample-service
 # 호스트 포트는 127.0.0.1 에만 바인딩한다. 서버에서 포트가 겹치면 infra/.env 로 바꾼다(예: CONFIG_HOST_PORT=18888). 관리 포트 9090 은 어디에도 게시하지 않는다.
 # 이미지 태그는 배포 스크립트가 커밋 해시로 정한다(IMAGE_TAG). 손으로 띄우면 dev 다.
 # 자원 상한(512m, 0.5 CPU)은 추측이며 3~4주차 기준 측정에서 다시 정한다.
@@ -82,3 +82,35 @@ services:
       config-server:
         condition: service_healthy
     healthcheck: *healthcheck
+
+  experiment-service:
+    <<: *spring-service
+    build:
+      context: ..
+      dockerfile: infra/docker/spring-service.Dockerfile
+      labels:
+        lab.traffic.commit: ${IMAGE_TAG:-dev}
+      args:
+        MODULE: platform/experiment-service
+    image: traffic-lab/experiment-service:${IMAGE_TAG:-dev}
+    healthcheck: *healthcheck
+
+  # 서버에서 유일하게 공개되는 진입점 (결정 기록 003). 공유 서버에서는 compose.server.yaml 로 기존 Caddy 뒤에 붙는다.
+  edge:
+    image: nginx:1.30-alpine
+    restart: on-failure
+    mem_limit: 64m
+    cpus: 0.25
+    ports:
+      - "127.0.0.1:${EDGE_HOST_PORT:-8000}:80"
+    volumes:
+      - ./edge/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./edge/html:/usr/share/nginx/html:ro
+    depends_on:
+      experiment-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6

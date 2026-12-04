@@ -1,0 +1,15 @@
+# 공유 서버 전용 (결정 기록 012 공유 서버 절).
+# 서버의 기존 Caddy 가 쓰는 외부 네트워크 edge 에 우리 edge 를 붙인다.
+# 서버의 infra/.env 에 COMPOSE_FILE=compose.yaml:compose.server.yaml 을 둔다.
+services:
+  edge:
+    networks:
+      default:
+      shared-edge:
+        aliases:
+          - traffic-lab-edge
+
+networks:
+  shared-edge:
+    name: edge
+    external: true
