@@ -1,0 +1,399 @@
+{
+  "contractVersion": "0.1",
+  "scenarioId": "ticketing",
+  "version": "2026-12-05.1",
+  "name": "좌석 지정 티켓 예매",
+  "summary": "수천 명이 같은 좌석 배치도에서 동시에 좌석을 고른다",
+  "problemType": "동시성 · 대기열",
+  "description": "공연 예매가 열리는 순간 수천 명이 같은 좌석을 노린다. 진입을 어떻게 받을지, 좌석 점유를 어떻게 지킬지 비교한다.",
+  "axes": [
+    {
+      "id": "entry",
+      "name": "진입",
+      "fixedStrategyId": "no-queue",
+      "strategies": [
+        {
+          "id": "no-queue",
+          "name": "대기열 없음",
+          "description": "모든 요청을 바로 좌석 선택으로 보낸다. 처리 능력을 넘으면 실패가 늘어나는 기준선.",
+          "baseline": true,
+          "verificationExpectedToFail": false,
+          "priority": "P0"
+        },
+        {
+          "id": "redis-queue",
+          "name": "Redis 대기열",
+          "description": "대기열에 넣고 초당 입장 허용 인원만큼 입장 토큰을 준다.",
+          "baseline": false,
+          "verificationExpectedToFail": false,
+          "priority": "P0"
+        },
+        {
+          "id": "token-bucket",
+          "name": "토큰 버킷",
+          "description": "Gateway rate limit으로 초과 요청을 429로 거절한다.",
+          "baseline": false,
+          "verificationExpectedToFail": false,
+          "priority": "P1"
+        }
+      ]
+    },
+    {
+      "id": "seat-hold",
+      "name": "좌석 점유",
+      "fixedStrategyId": "pessimistic-lock",
+      "strategies": [
+        {
+          "id": "no-lock",
+          "name": "락 없음",
+          "description": "조회 후 점유로 바꾼다. 중복 판매가 일어나는 것을 보여주는 기준선.",
+          "baseline": true,
+          "verificationExpectedToFail": true,
+          "priority": "P0"
+        },
+        {
+          "id": "pessimistic-lock",
+          "name": "DB 비관적 락",
+          "description": "`SELECT ... FOR UPDATE`로 좌석 행을 잡고 점유한다.",
+          "baseline": false,
+          "verificationExpectedToFail": false,
+          "priority": "P0"
+        },
+        {
+          "id": "optimistic-lock",
+          "name": "낙관적 락",
+          "description": "버전 컬럼으로 충돌을 감지하고 일시적 충돌만 재시도한다.",
+          "baseline": false,
+          "verificationExpectedToFail": false,
+          "priority": "P0"
+        },
+        {
+          "id": "redis-lock",
+          "name": "Redis 분산 락",
+          "description": "좌석별 락을 Redis에서 잡고, 펜싱 토큰으로 늦은 쓰기를 막는다.",
+          "baseline": false,
+          "verificationExpectedToFail": false,
+          "priority": "P0"
+        }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "id": "seatCount",
+      "name": "좌석 수",
+      "type": "INTEGER",
+      "unit": "석",
+      "minimum": 1,
+      "constraintNote": "가상 사용자 수보다 작게"
+    },
+    {
+      "id": "seatDistribution",
+      "name": "좌석 선택 분포",
+      "type": "ENUM",
+      "defaultValue": "front-heavy",
+      "options": [
+        {
+          "value": "front-heavy",
+          "label": "앞자리에 몰림"
+        },
+        {
+          "value": "uniform",
+          "label": "고르게"
+        }
+      ]
+    },
+    {
+      "id": "holdSeconds",
+      "name": "점유 유지 시간",
+      "type": "INTEGER",
+      "unit": "초",
+      "minimum": 1,
+      "constraintNote": "실험 지속 시간보다 짧게"
+    },
+    {
+      "id": "unpaidRatio",
+      "name": "결제하지 않는 비율",
+      "type": "INTEGER",
+      "unit": "%",
+      "defaultValue": 20,
+      "minimum": 0,
+      "maximum": 100
+    },
+    {
+      "id": "dbPoolSize",
+      "name": "DB 커넥션 풀 크기",
+      "type": "INTEGER",
+      "unit": "개",
+      "minimum": 1,
+      "maximum": 100
+    },
+    {
+      "id": "admitPerSecond",
+      "name": "초당 입장 허용 인원",
+      "type": "INTEGER",
+      "unit": "명",
+      "defaultValue": 100,
+      "minimum": 1,
+      "appliesTo": [
+        "redis-queue"
+      ]
+    },
+    {
+      "id": "admissionTokenTtlSeconds",
+      "name": "입장 토큰 유효 시간",
+      "type": "INTEGER",
+      "unit": "초",
+      "defaultValue": 60,
+      "minimum": 1,
+      "appliesTo": [
+        "redis-queue"
+      ]
+    },
+    {
+      "id": "pollIntervalSeconds",
+      "name": "순번 확인 간격",
+      "type": "INTEGER",
+      "unit": "초",
+      "defaultValue": 1,
+      "minimum": 1,
+      "appliesTo": [
+        "redis-queue"
+      ]
+    },
+    {
+      "id": "abandonAfterSeconds",
+      "name": "대기 포기 시간",
+      "type": "INTEGER",
+      "description": "비우면 포기하지 않는다",
+      "unit": "초",
+      "minimum": 1,
+      "appliesTo": [
+        "redis-queue"
+      ]
+    },
+    {
+      "id": "maxRetries",
+      "name": "최대 재시도 횟수",
+      "type": "INTEGER",
+      "unit": "회",
+      "defaultValue": 3,
+      "minimum": 0,
+      "appliesTo": [
+        "optimistic-lock"
+      ]
+    },
+    {
+      "id": "lockWaitSeconds",
+      "name": "락 대기 제한 시간",
+      "type": "INTEGER",
+      "unit": "초",
+      "defaultValue": 3,
+      "minimum": 1,
+      "appliesTo": [
+        "pessimistic-lock",
+        "redis-lock"
+      ]
+    },
+    {
+      "id": "lockLeaseMillis",
+      "name": "분산 락 유지 시간",
+      "type": "INTEGER",
+      "unit": "ms",
+      "minimum": 1,
+      "appliesTo": [
+        "redis-lock"
+      ],
+      "constraintNote": "처리 시간보다 짧으면 락이 먼저 풀린다"
+    },
+    {
+      "id": "replenishRate",
+      "name": "초당 토큰 충전량",
+      "type": "INTEGER",
+      "unit": "개",
+      "defaultValue": 100,
+      "minimum": 1,
+      "appliesTo": [
+        "token-bucket"
+      ]
+    },
+    {
+      "id": "burstCapacity",
+      "name": "버킷 크기",
+      "type": "INTEGER",
+      "unit": "개",
+      "defaultValue": 200,
+      "minimum": 1,
+      "appliesTo": [
+        "token-bucket"
+      ]
+    }
+  ],
+  "loadShapes": [
+    "RAMP_HOLD"
+  ],
+  "metrics": [
+    {
+      "id": "queueLength",
+      "name": "대기열 길이",
+      "unit": "명",
+      "source": "SERVER",
+      "description": "현재 대기 중인 인원",
+      "prometheusName": "ticketing_queue_length",
+      "appliesTo": [
+        "redis-queue"
+      ]
+    },
+    {
+      "id": "waitP95",
+      "name": "대기 시간 p95",
+      "unit": "ms",
+      "source": "LOAD",
+      "description": "대기열 진입부터 입장 토큰 발급까지",
+      "appliesTo": [
+        "redis-queue"
+      ]
+    },
+    {
+      "id": "admittedPerSecond",
+      "name": "입장 인원",
+      "unit": "명/초",
+      "source": "SERVER",
+      "description": "초당 입장 토큰 발급 수",
+      "prometheusName": "ticketing_admitted_total",
+      "appliesTo": [
+        "redis-queue"
+      ]
+    },
+    {
+      "id": "pollRequests",
+      "name": "순번 확인 요청 수",
+      "unit": "건/초",
+      "source": "LOAD",
+      "description": "초당 순번 확인 요청 수",
+      "appliesTo": [
+        "redis-queue"
+      ]
+    },
+    {
+      "id": "abandonRate",
+      "name": "포기율",
+      "unit": "ratio",
+      "source": "LOAD",
+      "description": "대기를 포기한 가상 사용자 ÷ 전체",
+      "appliesTo": [
+        "redis-queue"
+      ]
+    },
+    {
+      "id": "holdSuccessRate",
+      "name": "좌석 점유 성공률",
+      "unit": "ratio",
+      "source": "LOAD",
+      "description": "점유 성공 ÷ 점유 요청"
+    },
+    {
+      "id": "expiredHolds",
+      "name": "점유 만료로 풀린 좌석 수",
+      "unit": "석/초",
+      "source": "SERVER",
+      "description": "결제하지 않아 점유가 풀린 좌석 수",
+      "prometheusName": "ticketing_hold_expired_total"
+    },
+    {
+      "id": "doubleSold",
+      "name": "중복 판매 수",
+      "unit": "석",
+      "source": "SERVER",
+      "description": "두 명 이상에게 확정된 좌석 수",
+      "prometheusName": "ticketing_double_sold"
+    },
+    {
+      "id": "lockWaitP95",
+      "name": "락 대기 시간 p95",
+      "unit": "ms",
+      "source": "SERVER",
+      "description": "락 획득까지 걸린 시간",
+      "prometheusName": "ticketing_lock_wait_seconds",
+      "appliesTo": [
+        "pessimistic-lock",
+        "redis-lock"
+      ]
+    },
+    {
+      "id": "retries",
+      "name": "재시도 횟수",
+      "unit": "회/초",
+      "source": "SERVER",
+      "description": "낙관적 락 충돌로 재시도한 횟수",
+      "prometheusName": "ticketing_optimistic_retry_total",
+      "appliesTo": [
+        "optimistic-lock"
+      ]
+    },
+    {
+      "id": "paymentP99",
+      "name": "결제 지연 p99",
+      "unit": "ms",
+      "source": "LOAD",
+      "description": "결제 요청만의 응답 시간"
+    }
+  ],
+  "events": [],
+  "responseClasses": {
+    "primaryRequest": "좌석 점유 요청",
+    "success": "좌석 점유 성공",
+    "rejected": "이미 점유되었거나 판매된 좌석, 매진, 입장 토큰이 없거나 만료됨, 토큰 버킷의 429",
+    "contention": "낙관적 락 재시도 소진, 락 대기 시간 초과",
+    "failure": "5xx, 타임아웃(커넥션 풀 대기 시간 초과 포함), 연결 실패"
+  },
+  "verificationChecks": [
+    {
+      "id": "noDoubleSale",
+      "description": "같은 좌석이 두 명 이상에게 확정된 건수 = 0"
+    },
+    {
+      "id": "confirmedEqualsPaid",
+      "description": "확정된 좌석 수 = 결제 완료 수"
+    },
+    {
+      "id": "noStaleHold",
+      "description": "점유 유지 시간이 지났는데 점유 상태로 남은 좌석 = 0"
+    },
+    {
+      "id": "holdResponsesRecorded",
+      "description": "점유 성공 응답 수 = 기록된 점유 수"
+    },
+    {
+      "id": "noHoldWithoutToken",
+      "description": "입장 토큰 없이, 또는 만료된 토큰으로 처리된 점유 = 0",
+      "appliesTo": [
+        "redis-queue"
+      ]
+    },
+    {
+      "id": "admissionOrder",
+      "description": "입장 순서가 진입 순서와 어긋난 건수 = 0 (같은 초에 입장한 묶음 안은 따지지 않는다)",
+      "appliesTo": [
+        "redis-queue"
+      ]
+    },
+    {
+      "id": "admissionRate",
+      "description": "초당 입장 인원 ≤ 초당 입장 허용 인원",
+      "appliesTo": [
+        "redis-queue"
+      ]
+    },
+    {
+      "id": "tokenBucketRate",
+      "description": "초당 통과 요청 수 ≤ 초당 토큰 충전량 + 버킷 크기",
+      "appliesTo": [
+        "token-bucket"
+      ]
+    }
+  ],
+  "postprocess": {
+    "supported": false
+  }
+}

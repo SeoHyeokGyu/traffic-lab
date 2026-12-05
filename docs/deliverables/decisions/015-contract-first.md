@@ -23,5 +23,5 @@ SSE 스키마를 JSON Schema 별도 파일로 두는 안은 생성 도구가 둘
 
 ## 남은 것
 
-- 생성기 종류와 설정은 `scenario-contract` 모듈을 만들 때 정한다.
+- 생성기: Java는 OpenAPI Generator(`spring`, 인터페이스만, Spring Boot 4 · Jackson 3), TypeScript는 `openapi-typescript`로 정했다. 원본은 `contract.yaml` 한 파일이다. 둘로 나누면 파일을 넘는 참조가 중복 모델로 생성된다([시나리오 계약 설계](../../design/scenario-contract.md) §1).
 - SSE는 OpenAPI가 스트림을 직접 표현하지 못하므로, 메시지 하나의 스키마만 정의하고 이벤트 이름과 순서는 계약 문서에 글로 적는다.
