@@ -17,7 +17,11 @@
 - 생성기는 OpenAPI Generator 7.28.0의 `spring` 생성기(인터페이스만, Spring Boot 4, Jackson 3)다. 패키지는 `lab.traffic.contract.api`, `lab.traffic.contract.model`.
 - 구현이 계약과 다르면 컴파일이 실패한다. 샘플 서비스의 `SampleScenarioController`가 `ScenarioApi`를 구현해 이를 확인한다.
 - `./gradlew :platform:scenario-contract:check`가 OpenAPI 파일 자체도 검사한다.
-- TypeScript 타입은 프런트엔드에서 `openapi-typescript`로 같은 파일에서 만든다(B가 정한다).
+- TypeScript 타입은 `openapi-typescript`로 같은 파일에서 만들어 `frontend/src/api/contract.gen.ts`에 커밋한다. 손으로 고치지 않는다.
+  - 다시 만들기: `frontend/`에서 `npm run typegen:install`(처음 한 번) 후 `npm run gen:api`. 계약을 바꾸는 PR에 결과를 같이 넣는다.
+  - 생성기는 TypeScript 5의 컴파일러 API가 필요하고 앱은 TypeScript 7이라 `frontend/tools/typegen/`에 따로 설치한다. edge 이미지 빌드에는 설치되지 않는다.
+  - CI(`frontend.yml`)는 계약이 바뀌어도 돌며, 다시 만든 결과가 커밋된 파일과 다르면 실패한다. 계약 변경으로 화면 코드가 깨지면 `npm run build`의 타입 검사가 실패한다.
+  - SSE 이벤트 이름과 본문 스키마의 짝(§5), 주요 스키마 별칭은 `frontend/src/api/contract.ts`에 손으로 둔다. 화면 코드는 이 파일을 가져다 쓴다.
 
 ## 2. 시나리오 계약의 흐름
 

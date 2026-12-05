@@ -9,7 +9,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typegen:install": "npm ci --prefix tools/typegen",
+    "gen:api": "tools/typegen/node_modules/.bin/openapi-typescript ../platform/scenario-contract/src/main/openapi/contract.yaml -o src/api/contract.gen.ts"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
