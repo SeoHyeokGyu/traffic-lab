@@ -1,6 +1,6 @@
 # M1 A 남은 작업 계획
 
-> 상태: 초안
+> 상태: 초안. 진행: 작업 2 · 3은 [시나리오 계약 설계](scenario-contract.md)로 이어졌다. 작업 4(진입점)는 끝났다.
 > 범위: [마일스톤 M1](../milestones.md#m1-설계--인프라-12주차) A 항목 중 남은 셋과, 세 명 공통 항목 중 A 몫.
 > 끝난 것: Gateway · Eureka · Config 배포, `main` 자동 배포([M1 인프라 설계](m1-spring-cloud-infra.md), [결정 기록 013](../deliverables/decisions/013-deploy-build-on-server.md)).
 
