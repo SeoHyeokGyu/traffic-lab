@@ -4,7 +4,7 @@
 
 ![Status](https://img.shields.io/badge/Status-설계%20단계-lightgrey.svg)
 ![Java](https://img.shields.io/badge/Java-25-orange.svg)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1-brightgreen.svg)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2-brightgreen.svg)
 ![Spring Cloud](https://img.shields.io/badge/Spring%20Cloud-Gateway%20·%20Eureka%20·%20Config-6DB33F.svg)
 ![Kafka](https://img.shields.io/badge/Kafka-event--driven-black.svg)
 
@@ -60,7 +60,7 @@
 | 공모주 청약 | 접수: DB에 바로 저장 / Kafka에 쌓아두고 저장. 마감 후 배정 배치 | 접수 확정까지 걸린 시간, 최고 접수 TPS, 배정 처리 시간 |
 | 점심 피크 배달 주문 | 타임아웃만 / 즉시 재시도 / 대기 시간을 늘려가며 재시도 / 서킷브레이커 + 결제 API 장애 주입 | 재시도 증폭 배수, 번진 범위, 회복 시간 |
 
-### 확장 (13주차 이후, 여유가 있을 때)
+### 확장 (M6 이후, 여유가 있을 때)
 
 아래는 담당을 정하지 않은 후보이며, 여유가 생기면 팀 합의로 고른다. [시나리오 후보](docs/scenario-candidates.md)에서 고르지 않은 것도 여기에 올 수 있다.
 
@@ -86,7 +86,7 @@ flowchart TB
     subgraph Targets[시나리오 대상 서비스]
         TIC[ticketing-service<br>티켓 예매]
         SUB[subscription-service<br>공모주 청약]
-        ORD[order-service<br>배달 주문]
+        DLV[delivery-service<br>배달 주문]
         EXT[external-mock<br>모의 결제 · 가게 · 배달]
     end
 
@@ -98,20 +98,20 @@ flowchart TB
     UI -. SSE 구독 .-> MET
     MET -. 지표 수집 .-> RUN
     MET -. 지표 수집 .-> Targets
-    ORD -- 외부 호출 --> EXT
+    DLV -- 외부 호출 --> EXT
 ```
 
 실선은 요청과 제어의 흐름이다. 점선은 지표 경로이며 화살표는 호출하는 방향이다. 지표 데이터는 화살표 반대로, 대상 서비스와 부하 생성기에서 화면 쪽으로 흐른다.
 
 플랫폼 서비스(edge, gateway, experiment-service, load-runner)는 시나리오와 무관하게 유지된다. 지표 수집과 장애 주입은 `experiment-service` 안의 모듈로 시작한다([결정 기록 010](docs/deliverables/decisions/010-platform-service-count.md)).
 대상 서비스 묶음은 1차 개발 시나리오(조합 D) 기준이며 서비스 이름은 가칭이다. 실험이 도는 동안에는 그 시나리오의 대상 서비스만 띄운다.
-대상 서비스는 시나리오마다 따로 두고 서로 공유하지 않는다([결정 기록 009](docs/deliverables/decisions/009-target-service-ownership.md)).
+대상 서비스는 시나리오마다 따로 두고 서로 공유하지 않는다([결정 기록 009](docs/deliverables/decisions/009-target-service-ownership.md)). `load-runner`는 빌드 때 각 시나리오의 `load` 모듈(가상 사용자 코드)을 묶어 싣는다([결정 기록 018](docs/deliverables/decisions/018-load-runner-packaging.md)).
 
 화면과 플랫폼 API는 진입점(`edge`)으로 들어오고, 부하는 Gateway로 들어간다. 부하용 Gateway가 포화돼도 취소와 킬 스위치가 동작하게 하려는 것이다([결정 기록 003](docs/deliverables/decisions/003-platform-api-entry.md)).
 서버 밖에 공개하는 것은 진입점뿐이다. 부하용 Gateway는 서버 안의 부하 생성기만 호출한다. 구간별 설명은 [요청 경로와 구간](docs/design/request-paths.md)에 있다.
 
 부하는 실제 사용자 요청과 같은 경로로 Gateway를 거쳐 대상 서비스에 들어간다. 티켓 예매의 입장 토큰 검증이
-Gateway에서 동작하기 때문이다. 장애 주입(Toxiproxy)은 `order-service`와 `external-mock` 사이에 넣는다.
+Gateway에서 동작하기 때문이다. 장애 주입(Toxiproxy)은 `delivery-service`와 `external-mock` 사이에 넣는다.
 
 공통 인프라: Eureka(서비스 디스커버리), Spring Cloud Config(설정), Kafka(청약 접수), Redis, PostgreSQL,
 Prometheus · Grafana · Zipkin(관측).
@@ -130,7 +130,7 @@ Prometheus · Grafana · Zipkin(관측).
 | `load-runner` | 가상 스레드로 직접 부하를 만들고 멈추며, 요청 지표를 1초 단위로 집계해 넘긴다([결정 기록 017](docs/deliverables/decisions/017-load-generator-virtual-threads.md), [007](docs/deliverables/decisions/007-metrics-path.md)) |
 | `ticketing-service` | 티켓 예매 시나리오 대상 (대기열, 좌석 점유, 결제) |
 | `subscription-service` | 공모주 청약 시나리오 대상 (접수, 배정 배치) |
-| `order-service` | 배달 주문 시나리오 대상 (외부 호출 보호 전략) |
+| `delivery-service` | 배달 주문 시나리오 대상 (외부 호출 보호 전략) |
 | `external-mock` | 실패율·지연을 조절할 수 있는 모의 결제 API와 가게 접수 · 배달 요청 |
 | `lab-ui` | React 기반 실험 화면 |
 
@@ -177,8 +177,8 @@ Prometheus · Grafana · Zipkin(관측).
 - 동시 사용자 수, 실행 시간에 상한을 둔다.
 - 부하는 Docker 내부 네트워크 안에서만 발생하며 외부 주소로는 보내지 않는다.
 
-위 네 가지는 실험을 처음 실행할 수 있게 되는 5~7주차 MVP에 함께 넣는다. 그 전에는 실행 API를 외부에 노출하지 않는다.
-자동 중단과 킬 스위치([명세 §4.9](docs/features.md#49-안전장치-f-safe-0103))는 8~10주차에 추가한다.
+위 네 가지는 실험을 처음 실행할 수 있게 되는 M3 MVP(A 5~7주차, B · C 6~8주차)에 함께 넣는다. 그 전에는 실행 API를 외부에 노출하지 않는다.
+자동 중단과 킬 스위치([명세 §4.9](docs/features.md#49-안전장치-f-safe-0103))는 M4(B 9~11주차)에 추가한다.
 
 ## 역할 분담
 
@@ -186,26 +186,28 @@ Prometheus · Grafana · Zipkin(관측).
 
 | 담당 | 플랫폼·공통 | 시나리오 | 화면 |
 | --- | --- | --- | --- |
-| A (플랫폼) | Gateway, Config, Discovery, 인증, 실험 실행기(상태 흐름, 대기열), 지표 파이프라인, 실행 상한 | 좌석 지정 티켓 예매 | 실시간 차트 공통 컴포넌트, 실행 모니터, 로그인 |
-| B | 부하 생성기, 자동 중단·킬 스위치, 실험 결과 저장·이력 API | 공모주 청약 | 화면 뼈대, 홈, 실험 설정, 결과 상세, 실행 이력 |
+| A (플랫폼) | 인프라(Docker Compose, Prometheus, 배포, `edge`), Gateway, Config, Discovery, 인증, 실험 실행기(상태 흐름, 대기열), 지표 파이프라인, 실행 상한 | 좌석 지정 티켓 예매 | 실시간 차트 공통 컴포넌트, 실행 모니터, 로그인 |
+| B | 부하 생성기(`load-runner`, `load-runner-api`), 자동 중단·킬 스위치, 실험 결과 저장·이력 API | 공모주 청약 | 화면 뼈대, 홈, 실험 설정, 결과 상세, 실행 이력 |
 | C | 장애 주입 모듈, 비교·반복 집계 API, 녹화 | 점심 피크 배달 주문 | 실행 비교, 녹화 재생 |
 
-각 시나리오의 설정 패널과 결과 패널은 시나리오 담당자가 만든다. 이 표는 초안이며, 작업 배분과 B · C 배정은 팀 합의 후 확정한다.
+각 시나리오의 설정 패널과 결과 패널, 부하 코드(`load` 모듈)는 시나리오 담당자가 만든다. 시나리오 배정은 [결정 기록 005](docs/deliverables/decisions/005-scenario-owners.md)에서 정했고, 이 표의 나머지는 초안이며 팀 합의 후 확정한다.
 기능 · 화면 단위 담당은 [기능 상세 명세](docs/features.md) §3, §6에, 단계별 담당 작업은 [마일스톤](docs/milestones.md)에 있다.
 
-## 일정 (16주, 최소 완료 기준 13주)
+## 일정 (A 16주 · B·C 17주, 최소 완료 점검 14주차 끝)
 
 주차는 프로젝트를 시작한 시점부터 세는 상대 기준이며, 시작 날짜는 고정하지 않는다. 문서의 "N주차" 기한도 같은 기준이다.
 
-| 주차 | 단계 | 목표 |
-| --- | --- | --- |
-| 1~2 | 설계 · 인프라 | 계약과 스키마를 합의하고, 인프라와 프런트엔드 뼈대를 배포한다 |
-| 3~4 | 시나리오 시작 | 세 시나리오가 계약 위에서 돌기 시작하고, 실험 하나가 API로 끝까지 돈다 |
-| 5~7 | MVP | 화면에서 시나리오 하나를 실행하고 실시간 차트를 본다 (**1차 데모**) |
-| 8~10 | 시나리오 완성 | 세 시나리오를 화면에서 실행하고 비교한다 |
-| 11~12 | 관측·검증 | 분산 추적과 반복 측정으로 비교 결과를 믿을 수 있게 한다 |
-| 13 | 안정화 | 공개해도 되는 상태로 만든다. 새 기능은 넣지 않는다 (**최소 완료 기준**) |
-| 14~16 | 마무리 | 결과를 정리해 보여준다. 확장 시나리오는 최소 완료 기준을 채운 경우만 |
+| A 주차 | B · C 주차 | 단계 | 목표 |
+| --- | --- | --- | --- |
+| 1~2 | 2~3 | 설계 · 인프라 | 계약과 스키마를 합의하고, 인프라와 프런트엔드 뼈대를 배포한다 |
+| 3~4 | 4~5 | 시나리오 시작 | 세 시나리오가 계약 위에서 돌기 시작하고, 실험 하나가 API로 끝까지 돈다 |
+| 5~7 | 6~8 | MVP | 화면에서 시나리오 하나를 실행하고 실시간 차트를 본다 (**1차 데모**) |
+| 8~10 | 9~11 | 시나리오 완성 | 세 시나리오를 화면에서 실행하고 비교한다 |
+| 11~12 | 12~13 | 관측·검증 | 분산 추적과 반복 측정으로 비교 결과를 믿을 수 있게 한다 |
+| 13 | 14 | 안정화 | 공개해도 되는 상태로 만든다. 새 기능은 넣지 않는다 (**최소 완료 기준**) |
+| 14~16 | 15~17 | 마무리 | 결과를 정리해 보여준다. 확장 시나리오는 최소 완료 기준을 채운 경우만 |
+
+B · C는 A보다 1주 늦게 시작한다. 공통 항목과 점검은 모두가 필요하므로 B · C 일정을 따라, 1차 데모는 8주차 끝에, 최소 완료 기준 점검은 14주차 끝에 한다.
 
 단계별 담당 작업과 진행 상태는 [마일스톤](docs/milestones.md)에, 진행 방식과 선후 관계는 [로드맵](docs/roadmap.md)에 있다.
 늦어지면 마감을 미루지 않고 [로드맵 §4](docs/roadmap.md#4-범위를-줄이는-순서)의 순서대로 범위를 줄인다.
@@ -214,12 +216,12 @@ Prometheus · Grafana · Zipkin(관측).
 
 ```
 traffic-lab/
-├── platform/         # Gradle 멀티모듈 (gateway, discovery-server, config-server, 플랫폼 서비스, 시나리오 계약)
-├── scenarios/        # 시나리오별 모듈 (대상 서비스, 가상 사용자 시나리오 코드, 설정 정의)
+├── platform/         # Gradle 멀티모듈 (gateway, discovery-server, config-server, 플랫폼 서비스, load-runner, load-runner-api, 시나리오 계약)
+├── scenarios/        # 시나리오별 모듈 (대상 서비스, 부하 코드 `load` 모듈, 설정 정의)
 ├── frontend/         # lab-ui
 ├── infra/            # Docker Compose, Toxiproxy, Prometheus · Grafana 설정
 └── docs/             # 계획 문서 (기능 상세 명세, 시나리오 후보, 로드맵, 마일스톤)
     └── deliverables/ # 산출물 (결정 기록, 실험 결과 보고서, 실행 가이드 등)
 ```
 
-초안이다. 플랫폼과 시나리오를 나누는 기준과 시나리오 계약은 [기능 상세 명세 §7.1](docs/features.md#71-코드-구조와-배포-단위-초안)에 있다.
+초안이다. 플랫폼과 시나리오를 나누는 기준과 시나리오 계약은 [기능 상세 명세 §7.1](docs/features.md#71-코드-구조와-배포-단위)에 있다.

@@ -6,7 +6,7 @@
 
 ## 1. 목적
 
-세 명이 3주차부터 각자 시나리오 서비스를 붙일 수 있는 바탕을 만든다.
+세 명이 M2부터 각자 시나리오 서비스를 붙일 수 있는 바탕을 만든다.
 새 서비스는 Config 주소 하나만 알면 설정을 받고 Eureka에 등록되며, Gateway 라우트 한 줄로 부하 경로에 들어가야 한다.
 샘플 서비스는 이 흐름이 서버에서 실제로 도는지 보여주는 확인용이자, 시나리오 서비스를 만들 때 복사해 쓰는 본보기다.
 
@@ -18,7 +18,7 @@
 - 네 서비스 모두 Prometheus 형식 지표를 내부 포트로 노출한다 (M1 항목 "Prometheus가 샘플 서비스의 지표를 수집함"이 기대는 부분).
 
 **하지 않는 것**
-- CI/CD 자동 배포: A의 다음 항목이다. 이번에는 서버에서 직접 빌드해 띄운다. 단, 이후 GitHub Actions ARM 러너가 같은 Dockerfile로 이미지를 빌드할 수 있게 만든다.
+- CI/CD 자동 배포: A의 다음 항목이다. 이번에는 서버에서 직접 빌드해 띄운다. 이후에도 GitHub Actions가 SSH로 배포 스크립트를 부르고, 같은 Dockerfile로 서버에서 빌드한다([결정 기록 013](../deliverables/decisions/013-deploy-build-on-server.md)).
 - 플랫폼 API 진입점: 별도 진입점으로 정했고([결정 기록 003](../deliverables/decisions/003-platform-api-entry.md)) 구성은 A의 별도 항목이다. 이 설계는 Gateway에 플랫폼 API 라우트를 넣지 않고, Gateway를 서버 밖에 열지 않는다.
 - 설정 실시간 반영(`/actuator/refresh`, Bus): M1은 기동할 때 한 번 읽는다.
 - DB, Redis, Kafka 등 데이터 저장소: M1의 별도 Compose 항목이다.
@@ -43,7 +43,7 @@
 
 ## 4. 모듈
 
-[§7.1 코드 구조](../features.md#71-코드-구조와-배포-단위-초안)를 따른다. 굵게 표시한 두 모듈은 §7.1 트리에 없던 것으로, 이 설계에서 추가한다.
+[§7.1 코드 구조](../features.md#71-코드-구조와-배포-단위)를 따른다. 굵게 표시한 두 모듈은 §7.1 트리에 없던 것으로, 이 설계에서 추가한다.
 
 ```
 traffic-lab/
@@ -68,7 +68,7 @@ traffic-lab/
 
 - 샘플 서비스는 지우지 않고 둔다. 인프라 확인 대상이고, 시나리오 서비스의 본보기이며, Prometheus 수집 확인 대상이다.
   `scenarios/` 아래에 두어 모듈 의존 규칙(§7.1)을 그대로 따른다. `manifest`가 없으므로 시나리오 목록(§4.12)에는 나오지 않는다.
-- Compose는 C의 산출물이다. 같은 파일을 동시에 고치지 않도록 `include`로 나눈다. 루트 `compose.yaml`의 `include` 목록은 둘이 같이 정한다.
+- Compose는 A의 산출물이다. 영역별로 파일을 나눠 `include`한다. 루트 `compose.yaml`은 `include`만 한다.
 
 ## 5. 서비스 구성
 
@@ -136,12 +136,11 @@ M1에서는 서버 밖에 여는 포트가 없다. 공개 포트는 이후 플�
   `optional:`을 붙이지 않는다. 붙이면 Config 없이도 떠서 "Config에서 받음"을 확인할 수 없다.
 - Compose profile `sample`로만 뜬다. 시나리오 서비스와 같은 방식(§7.1 대상 서비스 기동)이다.
 
-## 6. 지표 (C와 맞출 부분)
+## 6. 지표
 
 - 네 서비스 모두 `micrometer-registry-prometheus`를 넣고 `http://<서비스>:9090/actuator/prometheus`로 노출한다. 컨벤션 플러그인에 넣어 이후 시나리오 서비스도 자동으로 갖게 한다.
 - 지표에 `application` 태그(서비스 이름)를 붙인다.
-- Prometheus 수집 대상을 찾는 방법은 Prometheus를 붙일 때 정한다. 인스턴스 수를 늘리는 실험을 고려하면 고정 주소보다 Compose DNS 조회(`dns_sd_configs`)나 Eureka 조회(`eureka_sd_configs`)가 맞다.
-  Eureka 조회를 쓰면 각 서비스가 Eureka 메타데이터에 관리 포트를 알려야 한다. 그 방식을 고르면 공통 설정에 넣는다.
+- Prometheus는 수집 대상을 `eureka_sd_configs`로 찾고, 각 서비스가 Eureka 메타데이터 `management.port`로 관리 포트를 알린다(공통 설정). 인스턴스를 늘려도 설정을 바꾸지 않는다(`infra/prometheus/prometheus.yml`).
 
 ## 7. 빌드와 배포
 
@@ -151,7 +150,7 @@ M1에서는 서버 밖에 여는 포트가 없다. 공개 포트는 이후 플�
 - 이후 CI/CD 항목도 레지스트리 없이 서버에서 빌드한다. GitHub Actions가 SSH로 배포 스크립트를 부른다([결정 기록 013](../deliverables/decisions/013-deploy-build-on-server.md)). Compose 파일에 `build`와 `image`를 같이 적어 두어, 나중에 레지스트리로 옮겨도 Compose는 그대로 쓴다.
 - 기동 순서: `discovery-server`와 `config-server`가 정상(health)이 된 뒤 `gateway`와 `sample-service`를 띄운다. 재시작 정책은 `on-failure`.
 - 자원 상한: 측정 원칙(README)에 따라 네 컨테이너 모두 CPU · 메모리 상한을 둔다. JVM은 `-XX:MaxRAMPercentage`로 컨테이너 메모리에 맞춘다.
-  컨테이너당 메모리 512MB, CPU 0.5개로 시작한다. **이 수치는 추측이며** 3~4주차 기준 측정에서 다시 정한다([로드맵 §6](../roadmap.md#6-일정-위험) 서버 메모리 위험, §9 #8).
+  컨테이너당 메모리 512MB, CPU 0.5개로 시작한다. **이 수치는 추측이며** M2 기준 측정에서 다시 정한다([로드맵 §6](../roadmap.md#6-일정-위험) 서버 메모리 위험, §9 #8).
 - 서버 방화벽(OCI 보안 목록)은 M1에서 SSH만 연다. 진입점이 생기면 그 포트를 추가한다.
 
 ## 8. 확인 방법
@@ -168,7 +167,7 @@ M1에서는 서버 밖에 여는 포트가 없다. 공개 포트는 이후 플�
 | 6 | 지표 노출 | `docker compose exec gateway curl -s sample-service:9090/actuator/prometheus` | `jvm_`, `http_server_requests` 지표가 나옴. 이후 Prometheus 화면에서 대상이 UP |
 | 7 | 외부 차단 | 서버 밖에서 `curl http://<서버>:8080`, `:8761`, `:8888`, `:9090` | 모두 연결 안 됨 |
 
-1~4, 7번을 통과하면 M1 A 첫 항목을 체크한다. 5번은 이후 인스턴스 수 실험의 바탕이라 같이 확인한다. 6번은 C의 항목과 함께 체크한다.
+1~4, 7번을 통과하면 M1 A 첫 항목을 체크한다. 5번은 이후 인스턴스 수 실험의 바탕이라 같이 확인한다. 6번은 Prometheus 항목과 함께 체크한다.
 
 ## 9. 구현하는 사람이 정할 것
 

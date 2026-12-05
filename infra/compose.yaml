@@ -1,7 +1,7 @@
 # 프로젝트 이름을 고정한다. 기본값(디렉터리 이름 infra)은 서버의 다른 Compose 프로젝트와 겹친다.
 name: traffic-lab
 
-# 파일을 나눠 두 사람이 같은 파일을 동시에 고치지 않게 한다.
+# 인프라는 A 담당이다. 파일은 영역별(플랫폼 서비스, 데이터 저장소)로 나눈다.
 include:
   - compose.platform.yaml
   - compose.datastores.yaml

@@ -5,12 +5,12 @@
 
 ## 목록
 
-경로는 이 폴더 기준이다. 상태는 미작성 / 초안 / 완료로 적는다.
+경로는 이 폴더 기준이다. 상태는 미작성 / 작성 중 / 확정으로 적는다.
 
 | 상태 | 산출물 | 마일스톤 | 위치 | 내용 |
 | --- | --- | --- | --- | --- |
 | 확정 | 시나리오 계약 · 플랫폼 API 명세 | M1 | `platform/scenario-contract/src/main/openapi/contract.yaml`, 설계는 [`design/scenario-contract.md`](../design/scenario-contract.md) | 계약 엔드포인트와 실험 실행 API의 요청 · 응답 |
-| 초안 | 지표 · SSE 메시지 스키마 | M1 | 계약과 같은 OpenAPI 파일의 `components/schemas` ([결정 기록 015](decisions/015-contract-first.md)) | 화면과 지표 파이프라인이 주고받는 형식 |
+| 확정 | 지표 · SSE 메시지 스키마 | M1 | 계약과 같은 OpenAPI 파일의 `components/schemas` ([결정 기록 015](decisions/015-contract-first.md)) | 화면과 지표 파이프라인이 주고받는 형식 |
 | 작성 중 | 결정 기록 | M1 ~ | `decisions/` (결정당 파일 하나) | 결정한 내용, 고려한 선택지, 이유 |
 | 작성 중 | 데이터 모델 | M1 ~ M2 | `data-model.md` | 시나리오별 테이블과 정합성 검증식이 쓰는 컬럼 |
 | 미작성 | 화면 와이어프레임 | M1 | 이미지 또는 디자인 도구 링크 | 실험 설정, 실행 모니터 우선 |
@@ -29,7 +29,7 @@
 ```
 docs/deliverables/
 ├── README.md          # 이 문서
-├── decisions/         # 결정 기록. 파일 이름은 번호-제목 (예: 001-load-generator.md)
+├── decisions/         # 결정 기록. 파일 이름은 번호-제목 (예: 017-load-generator-virtual-threads.md)
 ├── results/           # 실험 결과 보고서. TEMPLATE.md + 시나리오별 파일
 ├── wireframes/        # 화면 와이어프레임 이미지
 ├── data-model.md

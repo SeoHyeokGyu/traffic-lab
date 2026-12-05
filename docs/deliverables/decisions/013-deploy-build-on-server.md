@@ -5,7 +5,7 @@
 
 ## 결정
 
-레지스트리를 쓰지 않고 서버에서 빌드한다. `main`에 반영되면 GitHub Actions가 SSH로 서버의 배포 스크립트를 부르고, 스크립트가 `git pull`과 `docker compose build`, `up`을 한다.
+레지스트리를 쓰지 않고 서버에서 빌드한다. `main`에 반영되면 GitHub Actions가 SSH로 서버의 배포 스크립트를 부르고, 스크립트가 `git fetch`와 `git reset --hard`로 저장소를 맞춘 뒤 `docker compose build`, `up`을 한다.
 
 ## 규칙
 
@@ -38,7 +38,7 @@
 
 - 서버에서 이미 쓰는 호스트 포트와 겹치면 `infra/.env`로 호스트 포트만 바꾼다(예: `CONFIG_HOST_PORT=18888`). 컨테이너 안 포트는 그대로 둔다.
 - 빌드는 이미지 하나씩 차례로 해서 다른 서비스에 주는 영향을 줄인다.
-- 전용 서버로 옮길지는 3 ~ 4주차 기준 측정 전에 다시 정한다([결정 기록 012](012-edge-domain-nginx.md)).
+- 전용 서버로 옮길지는 M2 기준 측정 전에 다시 정한다([결정 기록 012](012-edge-domain-nginx.md)).
 
 ## 다시 볼 조건
 
