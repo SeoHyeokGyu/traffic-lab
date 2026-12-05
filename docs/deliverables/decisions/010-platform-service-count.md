@@ -12,10 +12,10 @@
 | `edge` | 진입점 (결정 003) |
 | `gateway` | 부하 경로 (결정 002) |
 | `experiment-service` | 실행 상태, 결과 · 비교, 지표 집계 · SSE(모듈), 장애 주입(모듈), 안전장치 |
-| `load-runner` | k6 프로세스 관리 (결정 006) |
+| `load-runner` | 부하 생성 (결정 006, 017) |
 | `discovery-server`, `config-server` | Eureka, Config |
 
-`load-runner`는 따로 둔다. k6가 CPU와 메모리를 많이 쓰므로 자기 컨테이너 상한 안에 가둬야 `experiment-service`(취소, 킬 스위치)가 밀리지 않는다.
+`load-runner`는 따로 둔다. 부하 생성기가 CPU와 메모리를 많이 쓰므로 자기 컨테이너 상한 안에 가둬야 `experiment-service`(취소, 킬 스위치)가 밀리지 않는다.
 
 ## 고려한 선택지
 

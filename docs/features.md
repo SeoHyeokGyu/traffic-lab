@@ -89,10 +89,9 @@ Traffic Lab은 대용량 트래픽 상황을 재현하는 실험 플랫폼이다
   전략 간 비교가 왜곡된다(coordinated omission). 초당 요청 수를 고정하면 응답과 무관하게 요청이 들어가고, 예상 총 요청 수도
   이 방식에서만 미리 계산된다. 그래서 기본값은 초당 요청 수 고정이며, 실험마다 바꿀 수 있다([결정 기록 008](deliverables/decisions/008-load-mode.md)).
   방식이 다른 실험끼리 비교하면 "조건이 다른 실험" 경고를 표시하고, 가상 사용자 수 고정 결과에는 coordinated omission 안내를 붙인다.
-- "마감 몰림"은 평소 요청 수로 보내다가 정해진 시점부터 최고 요청 수까지 올리는 모양이다. 초당 요청 수를 기준으로 하며(k6의 `ramping-arrival-rate`),
+- "마감 몰림"은 평소 요청 수로 보내다가 정해진 시점부터 최고 요청 수까지 올리는 모양이다. 초당 요청 수를 기준으로 하며,
   이때 가상 사용자 수는 상한으로만 쓴다. 세부 설정은 시나리오 설정에 둔다(§5.2).
-- 가상 사용자 수 상한은 배포 서버 메모리로 정한다. k6는 가상 사용자 한 명에 1~5MB를 쓰므로(§10), 서버 메모리에서
-  대상 서비스와 인프라 몫을 뺀 값이 상한이 된다.
+- 가상 사용자 수 상한은 기준 측정으로 정한다.
 
 **대상 서비스 자원 상한 (F-EXP-05, 초안)**
 
@@ -178,7 +177,7 @@ stateDiagram-v2
 | 경합 실패 | 자원이 남아 있는데 경합 때문에 처리하지 못함 | 낙관적 락 재시도 소진, 락 대기 시간 초과 |
 | 실패 | 오류 | 5xx, 타임아웃, 연결 실패 |
 
-- 순번 확인, 가게 조회 같은 보조 요청은 공통 지표에 넣지 않고 시나리오 지표로 따로 집계한다. 부하 스크립트가 요청마다 종류를 표시한다.
+- 순번 확인, 가게 조회 같은 보조 요청은 공통 지표에 넣지 않고 시나리오 지표로 따로 집계한다. 가상 사용자 시나리오 코드가 요청마다 종류를 표시한다.
 - 지연 백분위는 성공한 요청만으로 계산한다. 빠른 거절 응답이 섞이면 거절하는 전략의 지연이 실제보다 좋게 나오기 때문이다.
 - 전체 구간 백분위는 초당 백분위를 평균하지 않고, 원본 응답 시간 분포를 합쳐서 계산한다.
 
@@ -301,11 +300,10 @@ stateDiagram-v2
 - 대상 서비스가 CPU를 다 쓰는 것은 실험의 목적이므로 호스트 CPU 사용률만으로는 중단하지 않는다.
 - 대신 부하 생성기와 대상 서비스 컨테이너의 CPU 상한 합이 호스트 코어 수를 넘지 않게 잡아 호스트에 여유를 남긴다.
 - 부하 생성기의 CPU 사용률이 80%를 넘은 구간은 결과에 "부하 생성기 포화"로 표시한다. 이 구간의 지연은 실제보다 크게 측정되므로
-  비교 화면에서 경고한다(§10의 k6 문서 기준).
+  비교 화면에서 경고한다(§10의 부하 생성기 자원 기준).
 
-**중단 구현 참고 (k6를 쓰는 경우)**
-- 실행 중인 k6는 REST API(`PATCH /v1/status`, `{"stopped": true}`)로 멈춘다. k6 v2.0부터 이 API는 기본으로 꺼져 있어 `--address`로 켠다.
-- k6의 기본 유예 시간(`gracefulStop`)은 30초다. 즉시 중단하려면 이 값을 줄인다.
+**중단 구현 참고**
+- `load-runner`의 중단 API는 진행 중인 요청을 기다리지 않고 새 요청 발사를 바로 멈춘다. 유예 시간은 구현에서 정한다([결정 기록 017](deliverables/decisions/017-load-generator-virtual-threads.md)).
 
 ### 4.10 AI 진단 및 폐루프 재실험 (F-AI-01, F-AI-02)
 
@@ -745,7 +743,7 @@ Kafka 전략에서는 컨슈머가 접수를 모두 저장한 뒤에 배정을 �
 traffic-lab/
 ├── platform/
 │   ├── experiment-service/   # 실행 상태, 결과 · 비교, 지표 집계, 장애 주입, 안전장치
-│   ├── load-runner/          # 부하 생성기 프로세스 관리
+│   ├── load-runner/          # 부하 생성기 (가상 스레드로 부하 생성)
 │   ├── discovery-server/     # Eureka 서버
 │   ├── config-server/        # Config 서버
 │   ├── gateway/              # 부하가 지나가는 Gateway (실험 대상, 서버 밖에 열지 않음)
@@ -753,7 +751,7 @@ traffic-lab/
 ├── scenarios/
 │   └── <시나리오>/
 │       ├── services/         # 이 시나리오의 대상 서비스
-│       ├── load/             # 부하 스크립트
+│       ├── load/             # 가상 사용자 시나리오 코드 (Java)
 │       └── manifest          # 설정 항목, 전략 목록, 응답 분류 규칙
 ├── frontend/
 └── infra/                    # Docker Compose, Toxiproxy, Prometheus 설정
@@ -792,7 +790,7 @@ traffic-lab/
 
 **모듈 의존 규칙:** 모듈 하나가 배포 단위 하나이고, 각각 별도 프로세스(컨테이너)로 뜬다.
 시나리오 모듈은 `scenario-contract`만 참조한다. 플랫폼 모듈은 시나리오 모듈을 참조하지 않고, 시나리오 모듈끼리도 서로 참조하지 않는다.
-Java와 Spring 버전은 루트에서 한 번에 맞춘다. 부하 스크립트와 `manifest`는 Gradle 모듈이 아니며 같은 시나리오 폴더에 둔다.
+Java와 Spring 버전은 루트에서 한 번에 맞춘다. 가상 사용자 시나리오 코드(`load/`)는 Java이고 `load-runner`가 실행한다. 어떻게 묶어 싣는지는 `load-runner` 구현에서 정한다. `manifest`는 Gradle 모듈이 아니며 같은 시나리오 폴더에 둔다.
 
 **대상 서비스 기동:** 플랫폼 서비스와 인프라는 항상 떠 있고, 대상 서비스는 시나리오별 Compose profile로 나눈다.
 처음에는 실험 전에 사람이 profile로 띄운다. 플랫폼이 준비 단계에서 직접 띄우고 종료 후 내리는 방식은 Docker를 제어할 권한이 필요하다.
@@ -816,9 +814,9 @@ Java와 Spring 버전은 루트에서 한 번에 맞춘다. 부하 스크립트�
 | # | 항목 | 선택지 | 권장 (미확정) | 기한 |
 | --- | --- | --- | --- | --- |
 | 1 | 로그인 방식 | GitHub OAuth / 자체 계정 | **패스키(Spring Security WebAuthn)로 정함** ([결정 기록 011](deliverables/decisions/011-login-passkey.md)) | 2주차 |
-| 2 | 부하 생성기 | k6 실행 제어 / 가상 스레드 기반 자체 구현 | **k6로 시작하고 필요하면 교체** ([결정 기록 006](deliverables/decisions/006-load-generator.md)) | 2주차 |
+| 2 | 부하 생성기 | k6 실행 제어 / 가상 스레드 기반 자체 구현 | **Java 가상 스레드 자체 구현으로 정함** ([결정 기록 017](deliverables/decisions/017-load-generator-virtual-threads.md), 006 대체) | 2주차 |
 | 3 | 지표 수집 경로 | Prometheus 조회 / 부하 생성기가 Kafka로 직접 전송 / 혼합 | **혼합으로 정함** ([결정 기록 007](deliverables/decisions/007-metrics-path.md)) | 2주차 |
-| 4 | 허용 범위 수치 | 서비스 뼈대 배포 후 측정해 확정 (그 전에는 임시값) | 측정 전 가상 사용자 상한은 1,000명. 5,000명은 k6 기준으로 메모리 5~25GB가 필요하다 | 4주차 |
+| 4 | 허용 범위 수치 | 서비스 뼈대 배포 후 측정해 확정 (그 전에는 임시값) | 측정 전 가상 사용자 상한은 1,000명. 상한은 기준 측정으로 정한다 | 4주차 |
 | 5 | 시나리오 선택과 담당 배정 | [시나리오 후보](scenario-candidates.md) §6에서 정한다 | **조합 D로 정함** (후보 문서 §5.4). 담당은 A=5.1, B=5.2, C=5.3으로 정함 ([결정 기록 005](deliverables/decisions/005-scenario-owners.md)) | 1주차 |
 | 6 | 부하 방식 기본값 | 가상 사용자 수 고정 / 초당 요청 수 고정 | **실험마다 선택, 기본값은 초당 요청 수 고정** ([결정 기록 008](deliverables/decisions/008-load-mode.md)) | 2주차 |
 | 7 | Gateway 구현 방식 | WebFlux 판 (Redis 토큰 버킷 rate limit 제공) / WebMVC 판 (rate limit이 Bucket4j 기반) | **WebFlux 판으로 정함** ([결정 기록 002](deliverables/decisions/002-gateway-webflux.md)) | 1주차 (인프라 구성 전) |
@@ -836,7 +834,7 @@ Java와 Spring 버전은 루트에서 한 번에 맞춘다. 부하 스크립트�
 
 | 주제 | 내용 | 출처 |
 | --- | --- | --- |
-| 부하 생성기 자원 | CPU 80% 이내, 메모리 90% 이내 권장. CPU를 다 쓰면 응답 시간이 실제보다 크게 측정된다. 가상 사용자당 1~5MB | [k6 Running large tests](https://grafana.com/docs/k6/latest/testing-guides/running-large-tests/) |
+| 부하 생성기 자원 | CPU 80% 이내, 메모리 90% 이내 권장. CPU를 다 쓰면 응답 시간이 실제보다 크게 측정된다. 가상 사용자당 메모리는 기준 측정으로 확인한다(참고: k6는 1~5MB) | [k6 Running large tests](https://grafana.com/docs/k6/latest/testing-guides/running-large-tests/) |
 | 부하 방식 | 닫힌 모델에서는 느린 응답이 요청 수를 줄인다 (coordinated omission) | [k6 Open and closed models](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/) |
 | k6 외부 제어 | REST API로 일시 정지 · 중단. v2.0부터 기본 꺼짐 | [k6 REST API](https://grafana.com/docs/k6/latest/reference/k6-rest-api/) |
 | k6 유예 시간 | `gracefulStop` 기본 30초 | [k6 Graceful stop](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/graceful-stop/) |

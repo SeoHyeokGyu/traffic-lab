@@ -76,7 +76,7 @@ traffic-lab/
 | --- | --- | --- | --- | --- |
 | `discovery-server` | `platform:discovery-server` | 8761 | 안 함. `127.0.0.1:8761`에만 바인딩 | 자기 `application.yml` |
 | `config-server` | `platform:config-server` | 8888 | 안 함. `127.0.0.1:8888`에만 바인딩 | 자기 `application.yml` |
-| `gateway` | `platform:gateway` | 8080 | 안 함. `127.0.0.1:8080`에만 바인딩. 부하는 서버 안의 k6만 보낸다 | Config |
+| `gateway` | `platform:gateway` | 8080 | 안 함. `127.0.0.1:8080`에만 바인딩. 부하는 서버 안의 `load-runner`만 보낸다 | Config |
 | `sample-service` | `scenarios:sample:services:sample-service` | 8080 | 안 함. 호스트 포트 없음 | Config |
 
 M1에서는 서버 밖에 여는 포트가 없다. 공개 포트는 이후 플랫폼 진입점(`edge`) 하나뿐이다.

@@ -9,7 +9,7 @@
 
 | 지표 | 경로 | 예 |
 | --- | --- | --- |
-| 요청 지표 | k6 → `load-runner`가 1초 단위로 집계 → `experiment-service` | TPS, 지연 분포, 응답 분류 네 가지 |
+| 요청 지표 | `load-runner`가 만든 부하의 결과를 1초 단위로 집계 → `experiment-service` | TPS, 지연 분포, 응답 분류 네 가지 |
 | 서버 지표 | 각 서비스 `/actuator/prometheus` → Prometheus → `experiment-service`가 조회 | CPU, 메모리, 커넥션 풀, GC |
 
 `experiment-service`가 두 갈래를 실행 단위(`runId`)와 시각으로 맞춰 SSE로 보내고 플랫폼 DB에 저장한다.
@@ -24,6 +24,6 @@
 
 ## 남은 것
 
-- k6 출력을 `load-runner`가 받는 방식(출력 형식, 전송 주기)은 `load-runner` 구현에서 정한다.
+- `load-runner`가 `experiment-service`로 집계를 보내는 방식(출력 형식, 전송 주기)은 `load-runner` 구현에서 정한다.
 - 서버 지표를 1초 단위 차트에 맞추려면 실험 중 Prometheus 수집 주기를 짧게 잡아야 한다. 값은 A가 기준 측정에서 정한다.
 - 지표 · SSE 메시지 스키마(M1 A)는 이 두 갈래를 전제로 쓴다.

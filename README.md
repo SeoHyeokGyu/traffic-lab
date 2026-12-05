@@ -127,7 +127,7 @@ Prometheus · Grafana · Zipkin(관측).
 | `discovery-server` | Eureka 서버 |
 | `config-server` | Spring Cloud Config 서버 |
 | `experiment-service` | 실험 정의·실행·종료, 실행 이력과 결과 저장, 동시 실행 제어. 지표 모듈(요청 지표와 서버 지표를 모아 실행 단위로 SSE 전송)과 장애 주입 모듈(Toxiproxy로 지연·실패 주입)을 안에 둔다 |
-| `load-runner` | k6 프로세스를 띄우고 멈추며, 요청 지표를 1초 단위로 집계해 넘긴다([결정 기록 006](docs/deliverables/decisions/006-load-generator.md), [007](docs/deliverables/decisions/007-metrics-path.md)) |
+| `load-runner` | 가상 스레드로 직접 부하를 만들고 멈추며, 요청 지표를 1초 단위로 집계해 넘긴다([결정 기록 017](docs/deliverables/decisions/017-load-generator-virtual-threads.md), [007](docs/deliverables/decisions/007-metrics-path.md)) |
 | `ticketing-service` | 티켓 예매 시나리오 대상 (대기열, 좌석 점유, 결제) |
 | `subscription-service` | 공모주 청약 시나리오 대상 (접수, 배정 배치) |
 | `order-service` | 배달 주문 시나리오 대상 (외부 호출 보호 전략) |
@@ -152,7 +152,7 @@ Prometheus · Grafana · Zipkin(관측).
 | 관측 | Micrometer Tracing + Zipkin | `runId`와 상관관계 ID로 서비스를 넘나드는 요청 경로를 추적하고, 주문에서 외부 호출까지 구간별 지연을 확인한다. Sleuth의 후속 |
 | | Prometheus | 커넥션 풀, CPU 같은 서버 쪽 지표를 수집해 실험 결과에 함께 남긴다 |
 | | Grafana | 개발 중 상세 분석용 대시보드. 사용자용 화면은 lab-ui가 맡는다 |
-| 부하·장애 | k6 | 증가·유지, 마감 직전 몰림 같은 부하 모양을 스크립트로 정의하고 결과를 표준 형식으로 출력한다. 자체 구현과의 선택은 [결정 필요 사항](docs/features.md#9-결정-필요-사항) |
+| 부하·장애 | Java 가상 스레드 자체 구현 | 증가·유지, 마감 직전 몰림 같은 부하 모양을 Java 코드로 만들고 결과를 표준 형식으로 출력한다([결정 기록 017](docs/deliverables/decisions/017-load-generator-virtual-threads.md)) |
 | | Toxiproxy | 애플리케이션 코드를 고치지 않고 네트워크 계층에서 지연·실패를 넣어 장애 조건을 똑같이 재현한다 |
 | 프런트엔드 | React, TypeScript, Vite | 1초마다 바뀌는 실시간 차트 상태를 컴포넌트로 관리하고, 지표 스키마를 타입으로 백엔드와 맞춘다. Vite로 개발 서버가 빠르다 |
 | 배포 | Docker Compose | VM 한 대에서 전체 구성을 재현하고, 컨테이너마다 CPU·메모리 상한을 고정한다(측정 원칙) |
@@ -215,7 +215,7 @@ Prometheus · Grafana · Zipkin(관측).
 ```
 traffic-lab/
 ├── platform/         # Gradle 멀티모듈 (gateway, discovery-server, config-server, 플랫폼 서비스, 시나리오 계약)
-├── scenarios/        # 시나리오별 모듈 (대상 서비스, 부하 스크립트, 설정 정의)
+├── scenarios/        # 시나리오별 모듈 (대상 서비스, 가상 사용자 시나리오 코드, 설정 정의)
 ├── frontend/         # lab-ui
 ├── infra/            # Docker Compose, Toxiproxy, Prometheus · Grafana 설정
 └── docs/             # 계획 문서 (기능 상세 명세, 시나리오 후보, 로드맵, 마일스톤)
