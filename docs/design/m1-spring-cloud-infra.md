@@ -15,13 +15,13 @@
 **하는 것**
 - Eureka 서버, Config 서버, Gateway, 샘플 서비스 네 개를 Gradle 멀티모듈로 만들고 서버에 Docker Compose로 띄운다.
 - 샘플 서비스가 Config에서 받은 값을 Gateway 경유 응답에 담는다.
-- 네 서비스 모두 Prometheus 형식 지표를 내부 포트로 노출한다 (C의 M1 항목 "Prometheus가 샘플 서비스의 지표를 수집함"이 기대는 부분).
+- 네 서비스 모두 Prometheus 형식 지표를 내부 포트로 노출한다 (M1 항목 "Prometheus가 샘플 서비스의 지표를 수집함"이 기대는 부분).
 
 **하지 않는 것**
 - CI/CD 자동 배포: A의 다음 항목이다. 이번에는 서버에서 직접 빌드해 띄운다. 단, 이후 GitHub Actions ARM 러너가 같은 Dockerfile로 이미지를 빌드할 수 있게 만든다.
 - 플랫폼 API 진입점: 별도 진입점으로 정했고([결정 기록 003](../deliverables/decisions/003-platform-api-entry.md)) 구성은 A의 별도 항목이다. 이 설계는 Gateway에 플랫폼 API 라우트를 넣지 않고, Gateway를 서버 밖에 열지 않는다.
 - 설정 실시간 반영(`/actuator/refresh`, Bus): M1은 기동할 때 한 번 읽는다.
-- DB, Redis, Kafka 등 데이터 저장소: C의 Compose 항목이다.
+- DB, Redis, Kafka 등 데이터 저장소: M1의 별도 Compose 항목이다.
 - 인증: §4.11은 M2 이후다.
 
 **실패로 보는 것:** 서버 밖에서 Eureka 화면, Config 서버, 부하용 Gateway에 바로 접속할 수 있으면, 다른 항목을 모두 만족해도 완료로 보지 않는다. Config에는 이후 허용 목록(§4.11)이 들어간다.
@@ -61,12 +61,12 @@ traffic-lab/
 └── infra/
     ├── compose.yaml                 # include만 한다
     ├── compose.platform.yaml        # A 담당. 이 문서의 네 서비스
-    ├── compose.datastores.yaml      # C 담당. DB, Redis, Kafka, Toxiproxy, Prometheus
+    ├── compose.datastores.yaml      # DB, Redis, Kafka, Toxiproxy, Prometheus
     ├── docker/spring-service.Dockerfile
     └── config-repo/                 # Config 서버가 읽는 설정 파일
 ```
 
-- 샘플 서비스는 지우지 않고 둔다. 인프라 확인 대상이고, 시나리오 서비스의 본보기이며, C의 Prometheus 확인 대상이다.
+- 샘플 서비스는 지우지 않고 둔다. 인프라 확인 대상이고, 시나리오 서비스의 본보기이며, Prometheus 수집 확인 대상이다.
   `scenarios/` 아래에 두어 모듈 의존 규칙(§7.1)을 그대로 따른다. `manifest`가 없으므로 시나리오 목록(§4.12)에는 나오지 않는다.
 - Compose는 C의 산출물이다. 같은 파일을 동시에 고치지 않도록 `include`로 나눈다. 루트 `compose.yaml`의 `include` 목록은 둘이 같이 정한다.
 
@@ -140,8 +140,8 @@ M1에서는 서버 밖에 여는 포트가 없다. 공개 포트는 이후 플�
 
 - 네 서비스 모두 `micrometer-registry-prometheus`를 넣고 `http://<서비스>:9090/actuator/prometheus`로 노출한다. 컨벤션 플러그인에 넣어 이후 시나리오 서비스도 자동으로 갖게 한다.
 - 지표에 `application` 태그(서비스 이름)를 붙인다.
-- Prometheus 수집 대상을 찾는 방법은 C가 정한다. 인스턴스 수를 늘리는 실험을 고려하면 고정 주소보다 Compose DNS 조회(`dns_sd_configs`)나 Eureka 조회(`eureka_sd_configs`)가 맞다.
-  Eureka 조회를 쓰면 각 서비스가 Eureka 메타데이터에 관리 포트를 알려야 한다. C가 고르면 그에 맞춰 공통 설정에 넣는다.
+- Prometheus 수집 대상을 찾는 방법은 Prometheus를 붙일 때 정한다. 인스턴스 수를 늘리는 실험을 고려하면 고정 주소보다 Compose DNS 조회(`dns_sd_configs`)나 Eureka 조회(`eureka_sd_configs`)가 맞다.
+  Eureka 조회를 쓰면 각 서비스가 Eureka 메타데이터에 관리 포트를 알려야 한다. 그 방식을 고르면 공통 설정에 넣는다.
 
 ## 7. 빌드와 배포
 
@@ -165,7 +165,7 @@ M1에서는 서버 밖에 여는 포트가 없다. 공개 포트는 이후 플�
 | 3 | Gateway 경유 응답 | 서버에서 `curl localhost:8080/sample/hello` | `greeting`이 2번 값과 같음 |
 | 4 | 값이 Config에서 옴 | `config-repo/sample-service.yml`의 값을 바꾸고 `docker compose restart sample-service` 후 3번 반복 | 바뀐 값이 나옴 |
 | 5 | 로드밸런싱 | `docker compose --profile sample up -d --scale sample-service=2` 후 3번을 여러 번 | `instance`가 번갈아 나옴 (Eureka 반영에 수십 초) |
-| 6 | 지표 노출 | `docker compose exec gateway curl -s sample-service:9090/actuator/prometheus` | `jvm_`, `http_server_requests` 지표가 나옴. 이후 C의 Prometheus 화면에서 대상이 UP |
+| 6 | 지표 노출 | `docker compose exec gateway curl -s sample-service:9090/actuator/prometheus` | `jvm_`, `http_server_requests` 지표가 나옴. 이후 Prometheus 화면에서 대상이 UP |
 | 7 | 외부 차단 | 서버 밖에서 `curl http://<서버>:8080`, `:8761`, `:8888`, `:9090` | 모두 연결 안 됨 |
 
 1~4, 7번을 통과하면 M1 A 첫 항목을 체크한다. 5번은 이후 인스턴스 수 실험의 바탕이라 같이 확인한다. 6번은 C의 항목과 함께 체크한다.
