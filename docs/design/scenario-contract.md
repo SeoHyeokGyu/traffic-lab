@@ -1,6 +1,6 @@
 # 시나리오 계약과 실험 API
 
-> 상태: 초안 (B · C 검토 후 확정)
+> 상태: 확정. A가 1주차에 B · C 검토 없이 확정했다. 바꿀 때는 PR로 올리고 B와 C에게 알린다(결정 [014](../deliverables/decisions/014-collaboration-rules.md), [015](../deliverables/decisions/015-contract-first.md)).
 > 원본: [`platform/scenario-contract/src/main/openapi/contract.yaml`](../../platform/scenario-contract/src/main/openapi/contract.yaml)
 > 근거: [결정 기록 015](../deliverables/decisions/015-contract-first.md)(계약 먼저), [007](../deliverables/decisions/007-metrics-path.md)(지표 경로), [006](../deliverables/decisions/006-load-generator.md)(부하 생성기 경계)
 

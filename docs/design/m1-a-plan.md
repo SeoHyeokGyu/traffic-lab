@@ -1,6 +1,6 @@
 # M1 A 남은 작업 계획
 
-> 상태: 초안. 진행: 작업 2 · 3은 [시나리오 계약 설계](scenario-contract.md)로 이어졌다. 작업 4(진입점)는 끝났다.
+> 상태: 초안. 진행: 작업 2(시나리오 계약 · 실험 API)는 [시나리오 계약 설계](scenario-contract.md)로 확정했다. 작업 3은 TypeScript 타입이 남았다. 작업 4(진입점)는 끝났다.
 > 범위: [마일스톤 M1](../milestones.md#m1-설계--인프라-12주차) A 항목 중 남은 셋과, 세 명 공통 항목 중 A 몫.
 > 끝난 것: Gateway · Eureka · Config 배포, `main` 자동 배포([M1 인프라 설계](m1-spring-cloud-infra.md), [결정 기록 013](../deliverables/decisions/013-deploy-build-on-server.md)).
 
@@ -11,12 +11,12 @@
 | 순서 | 작업 | 산출물 | 먼저 필요한 것 | 목표 |
 | --- | --- | --- | --- | --- |
 | 1 | 계약 설계 | 이 문서 §2를 펼친 설계 문서 | 없음 | 1주차 끝 |
-| 2 | 시나리오 계약 · 실험 API OpenAPI | `platform/scenario-contract/` | 1 | 2주차 초, B · C 검토 시작 |
+| 2 | 시나리오 계약 · 실험 API OpenAPI | `platform/scenario-contract/` | 1 | 1주차 확정 |
 | 3 | 지표 · SSE 스키마 | 같은 OpenAPI의 `components/schemas`, TypeScript 타입 | 1 | 2와 함께 |
 | 4 | 플랫폼 API 진입점 | `edge` 컨테이너, 기존 Caddy 연결 | 서브도메인 이름, DNS A 레코드, Caddy 설정 수정 승인 | 2주차 안 |
 | 5 | 5.1 명세 검토 · 데이터 모델 | [§5.1](../features.md#51-좌석-지정-티켓-예매-담당-a) 빈 항목 채움, `data-model.md` 5.1 테이블 | 없음 | 2주차 안 |
 
-2주차 끝 점검에서 B와 C가 2 · 3을 승인하면 M1 A가 끝난다.
+작업 2는 B · C 승인 없이 확정했다. 2주차 끝 점검에서 작업 3(TypeScript 타입)이 끝나면 M1 A가 끝난다.
 
 ## 2. 계약 · 스키마 (작업 1 ~ 3)
 
@@ -67,6 +67,7 @@ B가 S-03 ~ S-05 목업을 만들 수 있을 만큼만 쓴다. 비교, 녹화, �
 
 - OpenAPI는 PR로 올리고 B와 C에게 알린다(결정 014).
 - B와 C는 자기 시나리오를 `manifest` 예시 하나로 써 보며 표현되지 않는 것이 있는지 본다. 예시 셋을 계약 모듈의 예시 파일로 남긴다.
+- 이 검토는 확정의 조건이 아니다. 계약은 B · C 검토 없이 확정했고, 5.2 · 5.3 `manifest` 예시는 그래도 환영한다. 표현되지 않는 것이 나오면 PR로 계약을 고친다.
 
 ## 3. 플랫폼 API 진입점 (작업 4)
 
