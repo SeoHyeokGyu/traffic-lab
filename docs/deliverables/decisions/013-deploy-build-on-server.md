@@ -17,6 +17,13 @@
 - **저장소 접근:** 서버는 읽기 전용 deploy key로 비공개 저장소를 받는다.
 - **바꿀 곳 한 곳:** 빌드와 띄우기는 배포 스크립트 한 곳에 둔다. 레지스트리로 옮길 때 이 스크립트만 바꾼다.
 
+## 프런트엔드
+
+- 프런트엔드도 서버에서 빌드한다. `edge` 이미지(`infra/docker/edge.Dockerfile`)가 Node 단계에서 `frontend/`를 `npm ci && npm run build`하고, nginx 단계에 빌드 결과와 `infra/edge/nginx.conf`를 넣는다. 파일 마운트는 쓰지 않는다.
+- 배포 스크립트는 그대로다. `edge`도 `build`가 있는 서비스라 다른 서비스와 같이 차례로 빌드되고, 커밋 해시 태그로 남아 같은 방법으로 되돌린다.
+- `frontend/**`가 바뀌면 `.github/workflows/frontend.yml`이 PR에서 빌드하고, `main`에서는 같은 배포 스크립트를 부른다. 백엔드와 같은 concurrency 그룹 `deploy`를 써서 배포가 겹치지 않는다. 두 쪽이 함께 바뀐 커밋은 차례로 두 번 배포되며, 두 번째는 캐시로 빌드돼 바뀌는 것이 없다.
+- Node 버전은 `frontend/.nvmrc`, `package.json`의 `engines`, Dockerfile의 Node 이미지를 같이 바꾼다.
+
 ## 고려한 선택지
 
 | 선택지 | 장점 | 단점 |

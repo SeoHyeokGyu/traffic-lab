@@ -44,9 +44,8 @@ for service in $("${COMPOSE[@]}" config --services); do
   nice -n 10 "${COMPOSE[@]}" build --quiet "$service"
 done
 
+# edge 는 프런트엔드와 nginx 설정을 담은 이미지라 위 반복문에서 함께 빌드되고, 태그가 바뀌어 새로 뜬다.
 "${COMPOSE[@]}" up -d --remove-orphans --wait --wait-timeout 300
-# edge 설정은 파일 마운트라 바뀌어도 컨테이너가 다시 만들어지지 않는다. 끊김 없이 다시 읽힌다.
-"${COMPOSE[@]}" exec -T edge nginx -s reload
 "${COMPOSE[@]}" ps --format '{{.Name}}\t{{.Image}}\t{{.Status}}'
 
 # 서비스마다 최근 KEEP_TAGS 개 태그만 남긴다. dev 와 지금 쓰는 태그는 지우지 않는다.
