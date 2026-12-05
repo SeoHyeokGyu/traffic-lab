@@ -1,0 +1,26 @@
+# 수집 주기 15초는 기본값이다. 실험 중 주기는 기준 측정에서 정한다(결정 기록 007).
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # Eureka 에 등록된 서비스를 모두 수집한다. 인스턴스를 늘려도 설정을 바꾸지 않는다.
+  # 각 서비스는 관리 포트(9090)를 Eureka 메타데이터 management.port 로 알린다.
+  - job_name: eureka-services
+    metrics_path: /actuator/prometheus
+    eureka_sd_configs:
+      - server: http://discovery-server:8761/eureka
+        refresh_interval: 15s
+    relabel_configs:
+      - source_labels: [__meta_eureka_app_instance_metadata_management_port]
+        regex: (.+)
+        action: keep
+      - source_labels: [__meta_eureka_app_instance_ip_addr, __meta_eureka_app_instance_metadata_management_port]
+        separator: ":"
+        target_label: __address__
+      - source_labels: [__meta_eureka_app_name]
+        target_label: eureka_app
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
