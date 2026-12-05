@@ -674,7 +674,7 @@ components:
 
     LoadSettings:
       type: object
-      description: 공통 부하 설정(§4.1). 담당 B가 부하 생성기 설정 형식을 정하며 바뀔 수 있다. k6 용어를 쓰지 않는다(결정 006).
+      description: 공통 부하 설정(§4.1). 담당 B가 부하 생성기 설정 형식을 정하며 바뀔 수 있다. 특정 도구 용어를 쓰지 않는다(결정 006, 017).
       required: [mode, shape, virtualUsers, rampSeconds, holdSeconds]
       properties:
         mode:
