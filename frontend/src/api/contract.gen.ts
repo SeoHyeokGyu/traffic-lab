@@ -425,7 +425,7 @@ export interface components {
             /** @description 예 "명", "ms", "건/초", "ratio" */
             unit: string;
             /**
-             * @description LOAD는 부하 스크립트가 요청마다 남기는 값(load-runner가 1초 단위로 집계),
+             * @description LOAD는 가상 사용자 시나리오 코드가 요청마다 남기는 값(load-runner가 1초 단위로 집계),
              *     SERVER는 대상 서비스가 `/actuator/prometheus`로 내보내는 값이다(결정 007).
              * @enum {string}
              */
@@ -447,7 +447,7 @@ export interface components {
         };
         /**
          * @description 응답 분류 네 가지(§4.3)에 이 시나리오의 어떤 응답이 들어가는지 화면용 설명.
-         *     실제 분류는 부하 스크립트가 요청마다 표시한다(설계 문서 "응답 분류" 참고).
+         *     실제 분류는 가상 사용자 시나리오 코드가 정하고 호출기가 요청마다 기록한다(설계 문서 "응답 분류" 참고).
          */
         ResponseClassDescriptions: {
             success: string;
@@ -480,7 +480,7 @@ export interface components {
          * @enum {string}
          */
         LoadMode: "FIXED_RATE" | "FIXED_USERS";
-        /** @description 공통 부하 설정(§4.1). 담당 B가 부하 생성기 설정 형식을 정하며 바뀔 수 있다. 특정 도구 용어를 쓰지 않는다(결정 006, 017). */
+        /** @description 공통 부하 설정(§4.1). 담당 B가 부하 생성기 설정 형식을 정하며 바뀔 수 있다. 특정 도구 용어를 쓰지 않는다(결정 017). */
         LoadSettings: {
             mode: components["schemas"]["LoadMode"];
             shape: components["schemas"]["LoadShape"];
