@@ -9,10 +9,10 @@
 
 | 상태 | 산출물 | 마일스톤 | 위치 | 내용 |
 | --- | --- | --- | --- | --- |
-| 미작성 | 시나리오 계약 · 플랫폼 API 명세 | M1 | 코드 저장소 안 OpenAPI 파일 | 계약 엔드포인트와 실험 실행 API의 요청 · 응답 |
-| 미작성 | 지표 · SSE 메시지 스키마 | M1 | 계약과 같은 OpenAPI 파일의 `components/schemas` ([결정 기록 015](decisions/015-contract-first.md)) | 화면과 지표 파이프라인이 주고받는 형식 |
+| 초안 | 시나리오 계약 · 플랫폼 API 명세 | M1 | `platform/scenario-contract/src/main/openapi/contract.yaml`, 설계는 [`design/scenario-contract.md`](../design/scenario-contract.md) | 계약 엔드포인트와 실험 실행 API의 요청 · 응답 |
+| 초안 | 지표 · SSE 메시지 스키마 | M1 | 계약과 같은 OpenAPI 파일의 `components/schemas` ([결정 기록 015](decisions/015-contract-first.md)) | 화면과 지표 파이프라인이 주고받는 형식 |
 | 작성 중 | 결정 기록 | M1 ~ | `decisions/` (결정당 파일 하나) | 결정한 내용, 고려한 선택지, 이유 |
-| 미작성 | 데이터 모델 | M1 ~ M2 | `data-model.md` | 시나리오별 테이블과 정합성 검증식이 쓰는 컬럼 |
+| 작성 중 | 데이터 모델 | M1 ~ M2 | `data-model.md` | 시나리오별 테이블과 정합성 검증식이 쓰는 컬럼 |
 | 미작성 | 화면 와이어프레임 | M1 | 이미지 또는 디자인 도구 링크 | 실험 설정, 실행 모니터 우선 |
 | 미작성 | 실험 결과 보고서 양식 | M1 | `results/TEMPLATE.md` | 조건, 전략별 수치, 그래프, 결론, 한계. 보고할 것을 먼저 정해 측정 지표가 빠지지 않게 한다 |
 | 미작성 | 실행 가이드 | M2 | `setup.md` | 로컬 실행, Compose profile, 배포 방법 |
