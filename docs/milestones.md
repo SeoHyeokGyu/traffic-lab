@@ -81,9 +81,9 @@ gantt
 - [x] 플랫폼 API 진입점이 #10 결정대로 구성됨
 - [x] 시나리오 계약(`manifest`, `prepare`, `postprocess`, `verify`, `reset`)과 실험 실행 API가 OpenAPI 파일로 저장소에 있고 확정됨. 이후 변경은 PR로 올리고 B와 C에게 알림
 - [ ] 지표 · SSE 메시지 스키마가 저장소에 있음. 공통 지표(§4.3) 전부와 응답 분류 네 가지를 담고, 시나리오 지표를 붙이는 방법이 정해져 있음. TypeScript 타입이 함께 있음
-- [ ] Docker Compose 한 번으로 서버에 PostgreSQL(플랫폼용 · 대상용), Redis, Kafka, Toxiproxy, Prometheus가 뜸. 컨테이너마다 CPU · 메모리 상한이 지정돼 있음
-- [ ] Prometheus가 샘플 서비스의 지표를 수집함
-- [ ] `main`에 반영하면 프런트엔드가 빌드돼 서버에 자동 배포됨
+- [x] Docker Compose 한 번으로 서버에 PostgreSQL(플랫폼용 · 대상용), Redis, Kafka, Toxiproxy, Prometheus가 뜸. 컨테이너마다 CPU · 메모리 상한이 지정돼 있음
+- [x] Prometheus가 샘플 서비스의 지표를 수집함
+- [x] `main`에 반영하면 프런트엔드가 빌드돼 서버에 자동 배포됨
 
 **B**
 - [ ] 프런트엔드 뼈대(Vite, 라우팅, 공통 레이아웃)가 서버에 배포됨(배포 파이프라인은 A). 화면 목록(§6)의 S-01 ~ S-10 경로가 빈 페이지로 열림
