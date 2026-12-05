@@ -84,7 +84,7 @@
 
 ## 8. 대상 서비스 → 대상 DB, 외부 호출
 
-- 대상 DB는 시나리오마다 스키마(`ticketing`, `subscription`, `order`)를 나누고, 계정도 자기 스키마 권한만 준다(결정 004).
+- 대상 DB는 시나리오마다 스키마(`ticketing`, `subscription`, `delivery`)를 나누고, 계정도 자기 스키마 권한만 준다(결정 004).
 - 실험마다 `prepare` · `reset`으로 비우고 다시 채운다. 자원 상한을 바꾸면 재시작한다.
 - 5.3은 `order-service` → Toxiproxy → `external-mock` 순서로 지나간다. 장애는 `experiment-service`가 Toxiproxy API로 켜고 끈다.
 - Redis(5.1)와 Kafka(5.2)도 서버 안에서만 접근한다.
