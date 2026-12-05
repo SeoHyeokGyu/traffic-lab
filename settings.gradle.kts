@@ -5,5 +5,6 @@ include(
     "platform:config-server",
     "platform:gateway",
     "platform:experiment-service",
+    "platform:scenario-contract",
     "scenarios:sample:services:sample-service",
 )

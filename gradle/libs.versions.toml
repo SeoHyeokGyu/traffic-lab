@@ -7,3 +7,6 @@ spring-cloud = "2026.0.0"
 [libraries]
 spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }
 spring-cloud-bom = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "spring-cloud" }
+
+[plugins]
+openapi-generator = { id = "org.openapi.generator", version = "7.28.0" }

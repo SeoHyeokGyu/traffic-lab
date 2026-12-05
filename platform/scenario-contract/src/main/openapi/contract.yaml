@@ -1,0 +1,1248 @@
+openapi: 3.1.0
+info:
+  title: traffic-lab contract
+  version: 0.1.0
+  description: |
+    traffic-lab의 계약 원본이다(결정 015). 설계와 이 파일로 표현하지 못하는 규칙은 `docs/design/scenario-contract.md`에 있다.
+
+    - 태그 `scenario`: 시나리오 대상 서비스가 구현하고 `experiment-service`가 부른다. 서버 안에서만 부르며,
+      부하용 Gateway를 거치지 않고 Eureka로 서비스를 찾아 바로 부른다.
+      오래 걸리는 일(`prepare`, `postprocess`, `verify`, `reset`)은 POST로 시작하고(202) GET으로 상태를 묻는다.
+      같은 `runId`로 POST를 다시 보내면 새로 시작하지 않고 지금 상태를 돌려준다.
+    - 태그 `scenarios`, `runs`, `safety`: `experiment-service`가 구현하고 프런트엔드가 부른다. `edge`의 `/api/**`로 들어온다.
+      M1에서는 실험 설정 · 실행 모니터 · 결과 상세(S-03 ~ S-05)에 필요한 만큼만 둔다.
+      실시간 지표 SSE의 이벤트 본문 스키마는 `components/schemas`에 있고, 이벤트 이름과 순서는 설계 문서에 적는다.
+tags:
+  - name: scenario
+    description: 시나리오 계약 (대상 서비스가 구현)
+  - name: scenarios
+  - name: runs
+  - name: safety
+paths:
+  /internal/scenario/manifest:
+    get:
+      tags: [scenario]
+      operationId: getManifest
+      summary: 시나리오 설명, 설정 항목, 전략, 지표 정의
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Manifest"
+
+  /internal/scenario/validate:
+    post:
+      tags: [scenario]
+      operationId: validateSettings
+      summary: 실험 설정 검증
+      description: |
+        `manifest`의 항목별 범위로는 표현하지 못하는 조건(항목끼리의 관계)을 검사한다.
+        예: 좌석 수는 가상 사용자 수보다 작게, 점유 유지 시간은 지속 시간보다 짧게.
+        플랫폼은 항목별 범위를 먼저 검사한 뒤 이것을 부른다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunSettings"
+      responses:
+        "200":
+          description: 검증 결과. 통과하지 못해도 200이다.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationResult"
+
+  /internal/scenario/runs/{runId}/prepare:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    post:
+      tags: [scenario]
+      operationId: startPrepare
+      summary: 데이터 준비 시작 (PREPARING)
+      description: |
+        이전 실험의 잔여 데이터를 지우고, 전략을 고르고, 초기 데이터를 만든다(기능 명세 §4.7).
+        준비가 끝나기 전에 다른 `runId`로 부르면 409다.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunSettings"
+      responses:
+        "202":
+          $ref: "#/components/responses/TaskAccepted"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+    get:
+      tags: [scenario]
+      operationId: getPrepare
+      summary: 데이터 준비 상태
+      responses:
+        "200":
+          $ref: "#/components/responses/TaskStatus"
+        "404":
+          $ref: "#/components/responses/Problem"
+
+  /internal/scenario/runs/{runId}/status:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      tags: [scenario]
+      operationId: getRunStatus
+      summary: 실행 중 시나리오 상태 (RUNNING 동안 1초마다)
+      description: |
+        시나리오가 정한 종료 조건(예: 5.1 매진)을 알린다. `endConditionMet`가 참이면
+        플랫폼은 지속 시간이 남아 있어도 부하를 멈추고 다음 단계로 넘어간다.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunStatus"
+        "404":
+          $ref: "#/components/responses/Problem"
+
+  /internal/scenario/runs/{runId}/postprocess:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    post:
+      tags: [scenario]
+      operationId: startPostprocess
+      summary: 후처리 시작 (RUNNING, 부하 종료 후)
+      description: 후처리가 없는 시나리오(`manifest.postprocess.supported = false`)는 404를 돌려준다.
+      responses:
+        "202":
+          $ref: "#/components/responses/TaskAccepted"
+        "404":
+          $ref: "#/components/responses/Problem"
+    get:
+      tags: [scenario]
+      operationId: getPostprocess
+      summary: 후처리 진행 상태
+      responses:
+        "200":
+          $ref: "#/components/responses/TaskStatus"
+        "404":
+          $ref: "#/components/responses/Problem"
+
+  /internal/scenario/runs/{runId}/verify:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    post:
+      tags: [scenario]
+      operationId: startVerify
+      summary: 정합성 검증 시작 (VERIFYING)
+      responses:
+        "202":
+          $ref: "#/components/responses/TaskAccepted"
+        "404":
+          $ref: "#/components/responses/Problem"
+    get:
+      tags: [scenario]
+      operationId: getVerify
+      summary: 정합성 검증 상태와 결과
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyStatus"
+        "404":
+          $ref: "#/components/responses/Problem"
+
+  /internal/scenario/runs/{runId}/reset:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    post:
+      tags: [scenario]
+      operationId: startReset
+      summary: 실험 데이터 정리 (종료 상태 진입)
+      description: 실험이 어떻게 끝났든 부른다. 이미 지워졌으면 바로 SUCCEEDED가 된다.
+      responses:
+        "202":
+          $ref: "#/components/responses/TaskAccepted"
+    get:
+      tags: [scenario]
+      operationId: getReset
+      summary: 데이터 정리 상태
+      responses:
+        "200":
+          $ref: "#/components/responses/TaskStatus"
+        "404":
+          $ref: "#/components/responses/Problem"
+
+  /api/scenarios:
+    get:
+      tags: [scenarios]
+      operationId: listScenarios
+      summary: 시나리오 목록 (S-01)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ScenarioSummary"
+
+  /api/scenarios/{scenarioId}:
+    get:
+      tags: [scenarios]
+      operationId: getScenario
+      summary: 시나리오 상세 (S-02, S-03). 플랫폼이 저장해 둔 최신 manifest를 돌려준다.
+      parameters:
+        - name: scenarioId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScenarioDetail"
+        "404":
+          $ref: "#/components/responses/Problem"
+
+  /api/runs:
+    get:
+      tags: [runs]
+      operationId: listRuns
+      summary: 실행 이력 (§4.4)
+      parameters:
+        - { name: scenario, in: query, schema: { type: string } }
+        - { name: strategy, in: query, schema: { type: string } }
+        - name: status
+          in: query
+          schema:
+            $ref: "#/components/schemas/RunState"
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: OK. 한 페이지 20건.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunPage"
+    post:
+      tags: [runs]
+      operationId: createRuns
+      summary: 실험을 대기열에 넣는다 (반복 횟수만큼)
+      description: |
+        공통 설정 범위, manifest 항목 범위, 시나리오 `validate` 순으로 검사한다. 통과하지 못하면 400과 `errors`.
+        킬 스위치가 켜져 있거나 실행자 한 명의 대기열 상한(3)을 넘으면 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRunsRequest"
+      responses:
+        "201":
+          description: 만든 실험들
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunBatch"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+
+  /api/runs/{runId}:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      tags: [runs]
+      operationId: getRun
+      summary: 실험 상세 (S-04, S-05)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunDetail"
+        "404":
+          $ref: "#/components/responses/Problem"
+
+  /api/runs/{runId}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    post:
+      tags: [runs]
+      operationId: cancelRun
+      summary: 실험 취소
+      description: QUEUED, PREPARING, RUNNING에서만 받는다. 그 밖의 상태면 409. 묶음의 남은 실험도 함께 취소된다(§4.2).
+      responses:
+        "202":
+          description: 취소를 받았다. 종료는 상태 이벤트로 알린다.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunDetail"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+
+  /api/runs/{runId}/metrics:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      tags: [runs]
+      operationId: getRunMetrics
+      summary: 1초 단위 지표 전체 (결과 상세 차트)
+      responses:
+        "200":
+          description: OK. 경과 초 순서.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MetricSample"
+        "404":
+          $ref: "#/components/responses/Problem"
+
+  /api/runs/{runId}/stream:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+      - name: Last-Event-ID
+        in: header
+        required: false
+        description: 마지막으로 받은 지표의 경과 초. 그 다음 초부터 다시 보낸다.
+        schema:
+          type: string
+    get:
+      tags: [runs]
+      operationId: streamRun
+      summary: 실시간 상태와 지표 (SSE)
+      description: |
+        이벤트 이름과 본문:
+        - `state` → `RunStateEvent`
+        - `metrics` → `MetricSample` (SSE `id` = 경과 초)
+        - `alert` → `SafetyAlert`
+        - `scenario-event` → `ScenarioEvent` (P1)
+        - `end` → `RunStateEvent`. 종료 상태가 확정되면 보내고 서버가 연결을 닫는다.
+      responses:
+        "200":
+          description: text/event-stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/Problem"
+
+  /api/kill-switch:
+    get:
+      tags: [safety]
+      operationId: getKillSwitch
+      summary: 킬 스위치 상태
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KillSwitch"
+    post:
+      tags: [safety]
+      operationId: engageKillSwitch
+      summary: 킬 스위치 켜기 (관리자). 끝나지 않은 모든 실험을 ABORTED로 끝내고 새 실험을 막는다.
+      responses:
+        "202":
+          description: 켰다
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KillSwitch"
+    delete:
+      tags: [safety]
+      operationId: releaseKillSwitch
+      summary: 킬 스위치 끄기 (관리자). 새 실험을 다시 받는다.
+      responses:
+        "200":
+          description: 껐다
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KillSwitch"
+
+components:
+  parameters:
+    RunId:
+      name: runId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    TaskAccepted:
+      description: 시작했거나 이미 진행 중이다. 본문은 지금 상태다.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/TaskStatus"
+    TaskStatus:
+      description: OK
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/TaskStatus"
+    Problem:
+      description: 오류 (RFC 9457)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+
+  schemas:
+    Manifest:
+      type: object
+      required: [contractVersion, scenarioId, version, name, summary, problemType, description,
+                 axes, settings, loadShapes, metrics, responseClasses, verificationChecks, postprocess]
+      properties:
+        contractVersion:
+          type: string
+          description: 이 계약의 버전. 지금은 "0.1".
+          example: "0.1"
+        scenarioId:
+          type: string
+          pattern: "^[a-z][a-z0-9-]*$"
+          example: ticketing
+        version:
+          type: string
+          description: manifest 내용의 버전. 내용이 바뀌면 바꾼다. 실험 설정과 함께 저장된다(§4.12).
+          example: "2026-12-05.1"
+        name:
+          type: string
+          example: 좌석 지정 티켓 예매
+        summary:
+          type: string
+          description: 목록 카드의 한 줄 소개
+        problemType:
+          type: string
+          description: 문제 종류 (예 "동시성", "대기열", "장애 전파")
+        description:
+          type: string
+          description: 문제 설명 (마크다운)
+        axes:
+          type: array
+          minItems: 1
+          description: |
+            비교 축. 한 실험은 한 축의 전략 하나를 고르고, 다른 축은 각 축의 `fixedStrategyId`로 고정한다.
+            축이 하나인 시나리오는 하나만 둔다.
+          items:
+            $ref: "#/components/schemas/Axis"
+        settings:
+          type: array
+          description: 시나리오 설정 항목. 공통 설정(§4.1)은 넣지 않는다.
+          items:
+            $ref: "#/components/schemas/SettingDefinition"
+        loadShapes:
+          type: array
+          minItems: 1
+          description: 이 시나리오가 허용하는 부하 모양
+          items:
+            $ref: "#/components/schemas/LoadShape"
+        metrics:
+          type: array
+          description: 시나리오 지표 정의
+          items:
+            $ref: "#/components/schemas/MetricDefinition"
+        events:
+          type: array
+          description: 시나리오 이벤트 종류 (P1, §4.14)
+          items:
+            $ref: "#/components/schemas/EventDefinition"
+        responseClasses:
+          $ref: "#/components/schemas/ResponseClassDescriptions"
+        verificationChecks:
+          type: array
+          description: 정합성 검증식 목록. `verify` 결과의 `checks[].id`와 맞춘다.
+          items:
+            $ref: "#/components/schemas/VerificationCheckDefinition"
+        postprocess:
+          $ref: "#/components/schemas/PostprocessDefinition"
+
+    Axis:
+      type: object
+      required: [id, name, strategies, fixedStrategyId]
+      properties:
+        id:
+          type: string
+          example: seat-hold
+        name:
+          type: string
+          example: 좌석 점유
+        strategies:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/Strategy"
+        fixedStrategyId:
+          type: string
+          description: 다른 축을 비교할 때 이 축을 고정하는 전략
+          example: pessimistic-lock
+
+    Strategy:
+      type: object
+      required: [id, name, description, baseline, verificationExpectedToFail]
+      properties:
+        id:
+          type: string
+          example: optimistic-lock
+        name:
+          type: string
+        description:
+          type: string
+          description: 마크다운
+        baseline:
+          type: boolean
+          description: 기준선 전략이면 참. 화면에 "기준선"으로 표시한다.
+        verificationExpectedToFail:
+          type: boolean
+          description: 검증이 실패하는 것이 정상이면 참 (예 "락 없음"). 화면에 "실패 예상"으로 표시한다.
+        priority:
+          type: string
+          enum: [P0, P1]
+          default: P0
+
+    SettingDefinition:
+      type: object
+      required: [id, name, type]
+      properties:
+        id:
+          type: string
+          example: seatCount
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum: [INTEGER, NUMBER, BOOLEAN, ENUM]
+        unit:
+          type: string
+          description: 화면에 붙일 단위 (예 "초", "%", "개")
+        defaultValue:
+          description: 기본값. 기준 측정 전이라 정하지 못했으면 비워 둔다.
+        minimum:
+          type: number
+        maximum:
+          type: number
+        options:
+          type: array
+          description: ENUM일 때 고를 수 있는 값
+          items:
+            $ref: "#/components/schemas/SettingOption"
+        appliesTo:
+          type: array
+          description: 이 항목을 쓰는 전략 ID. 비어 있으면 모든 전략에 쓴다.
+          items:
+            type: string
+        constraintNote:
+          type: string
+          description: 항목끼리의 조건을 사람이 읽을 수 있게 적는다. 검사는 `validate`가 한다.
+
+    SettingOption:
+      type: object
+      required: [value, label]
+      properties:
+        value:
+          type: string
+        label:
+          type: string
+
+    MetricDefinition:
+      type: object
+      required: [id, name, unit, source]
+      properties:
+        id:
+          type: string
+          pattern: "^[a-z][a-zA-Z0-9]*$"
+          example: queueLength
+        name:
+          type: string
+        description:
+          type: string
+          description: 정의 (마크다운)
+        unit:
+          type: string
+          description: 예 "명", "ms", "건/초", "ratio"
+        source:
+          type: string
+          description: |
+            LOAD는 부하 스크립트가 요청마다 남기는 값(load-runner가 1초 단위로 집계),
+            SERVER는 대상 서비스가 `/actuator/prometheus`로 내보내는 값이다(결정 007).
+          enum: [LOAD, SERVER]
+        prometheusName:
+          type: string
+          description: SERVER일 때 Prometheus 지표 이름. `run_id` 레이블을 단다.
+        appliesTo:
+          type: array
+          description: 이 지표가 의미 있는 전략 ID. 비어 있으면 모든 전략.
+          items:
+            type: string
+        postprocessProgress:
+          type: boolean
+          default: false
+          description: 후처리 구간에 차트의 주 지표로 보여줄 진행률이면 참
+
+    EventDefinition:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+
+    ResponseClassDescriptions:
+      type: object
+      description: |
+        응답 분류 네 가지(§4.3)에 이 시나리오의 어떤 응답이 들어가는지 화면용 설명.
+        실제 분류는 부하 스크립트가 요청마다 표시한다(설계 문서 "응답 분류" 참고).
+      required: [success, rejected, contention, failure]
+      properties:
+        success:
+          type: string
+        rejected:
+          type: string
+        contention:
+          type: string
+        failure:
+          type: string
+        primaryRequest:
+          type: string
+          description: 공통 지표에 넣는 요청 (예 "좌석 점유 요청")
+
+    VerificationCheckDefinition:
+      type: object
+      required: [id, description]
+      properties:
+        id:
+          type: string
+          example: noDoubleSale
+        description:
+          type: string
+          example: 같은 좌석이 두 명 이상에게 확정된 건수 = 0
+        appliesTo:
+          type: array
+          items:
+            type: string
+
+    PostprocessDefinition:
+      type: object
+      required: [supported]
+      properties:
+        supported:
+          type: boolean
+        timeoutSettingId:
+          type: string
+          description: 후처리 제한 시간을 담은 설정 항목 ID. 넘으면 실험은 FAILED가 된다.
+
+    LoadShape:
+      type: string
+      description: |
+        RAMP_HOLD는 증가 → 유지, DEADLINE_SURGE는 마감 몰림(초당 요청 수 고정에서만).
+        담당 B가 부하 생성기 설정 형식을 정하며 바뀔 수 있다.
+      enum: [RAMP_HOLD, DEADLINE_SURGE]
+
+    LoadMode:
+      type: string
+      description: FIXED_RATE는 초당 요청 수 고정, FIXED_USERS는 가상 사용자 수 고정(결정 008).
+      enum: [FIXED_RATE, FIXED_USERS]
+
+    LoadSettings:
+      type: object
+      description: 공통 부하 설정(§4.1). 담당 B가 부하 생성기 설정 형식을 정하며 바뀔 수 있다. k6 용어를 쓰지 않는다(결정 006).
+      required: [mode, shape, virtualUsers, rampSeconds, holdSeconds]
+      properties:
+        mode:
+          $ref: "#/components/schemas/LoadMode"
+        shape:
+          $ref: "#/components/schemas/LoadShape"
+        requestsPerSecond:
+          type: integer
+          minimum: 1
+          description: FIXED_RATE일 때 목표 초당 요청 수
+        virtualUsers:
+          type: integer
+          minimum: 1
+          description: FIXED_USERS면 목표 인원, FIXED_RATE면 상한
+        rampSeconds:
+          type: integer
+          minimum: 0
+        holdSeconds:
+          type: integer
+          minimum: 1
+        thinkTimeMillis:
+          type: integer
+          minimum: 0
+          default: 0
+          description: 가상 사용자 한 명의 요청 사이 대기
+
+    StrategySelection:
+      type: object
+      required: [axisId, strategyId]
+      properties:
+        axisId:
+          type: string
+        strategyId:
+          type: string
+
+    RunSettings:
+      type: object
+      required: [manifestVersion, strategy, settings, load]
+      properties:
+        manifestVersion:
+          type: string
+          description: 이 설정을 만들 때 쓴 manifest 버전
+        strategy:
+          $ref: "#/components/schemas/StrategySelection"
+        settings:
+          type: object
+          description: 시나리오 설정 값. 키는 `SettingDefinition.id`.
+          additionalProperties: true
+        load:
+          $ref: "#/components/schemas/LoadSettings"
+
+    ValidationResult:
+      type: object
+      required: [valid, errors]
+      properties:
+        valid:
+          type: boolean
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          description: 설정 항목 ID 또는 `load.holdSeconds` 같은 경로
+        message:
+          type: string
+
+    TaskState:
+      type: string
+      enum: [RUNNING, SUCCEEDED, FAILED]
+
+    TaskStatus:
+      type: object
+      required: [runId, state]
+      properties:
+        runId:
+          type: string
+          format: uuid
+        state:
+          $ref: "#/components/schemas/TaskState"
+        progress:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 알 수 있으면 0 ~ 1
+        message:
+          type: string
+          description: FAILED면 원인
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+
+    RunStatus:
+      type: object
+      required: [runId, endConditionMet]
+      properties:
+        runId:
+          type: string
+          format: uuid
+        endConditionMet:
+          type: boolean
+        reason:
+          type: string
+          description: 종료 조건이 충족된 이유 (예 "매진")
+
+    VerifyStatus:
+      type: object
+      required: [runId, state]
+      properties:
+        runId:
+          type: string
+          format: uuid
+        state:
+          $ref: "#/components/schemas/TaskState"
+        message:
+          type: string
+        result:
+          $ref: "#/components/schemas/VerifyResult"
+
+    VerifyResult:
+      type: object
+      description: state가 SUCCEEDED일 때만 있다. 검증식이 실패해도 검증 작업 자체는 SUCCEEDED다.
+      required: [passed, checks, mismatches, mismatchesTruncated]
+      properties:
+        passed:
+          type: boolean
+          description: 모든 검증식이 통과하면 참
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/VerificationCheckResult"
+        mismatches:
+          type: array
+          description: 불일치 예시. 최대 100건.
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/Mismatch"
+        mismatchesTruncated:
+          type: boolean
+
+    VerificationCheckResult:
+      type: object
+      required: [id, passed, mismatchCount]
+      properties:
+        id:
+          type: string
+        passed:
+          type: boolean
+        expected:
+          type: string
+          description: 화면용 기대값 (예 "0")
+        actual:
+          type: string
+        mismatchCount:
+          type: integer
+          minimum: 0
+
+    Mismatch:
+      type: object
+      required: [checkId, detail]
+      properties:
+        checkId:
+          type: string
+        detail:
+          type: string
+          example: "좌석 A-12: 확정 2건 (user-31, user-87)"
+
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details
+      required: [title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+
+    ScenarioSummary:
+      type: object
+      required: [scenarioId, name, summary, problemType, strategyCount, available]
+      properties:
+        scenarioId:
+          type: string
+        name:
+          type: string
+        summary:
+          type: string
+        problemType:
+          type: string
+        strategyCount:
+          type: integer
+        available:
+          type: boolean
+          description: 대상 서비스가 지금 떠 있어 실행할 수 있으면 참
+
+    ScenarioDetail:
+      type: object
+      required: [manifest, available, manifestFetchedAt]
+      properties:
+        manifest:
+          $ref: "#/components/schemas/Manifest"
+        available:
+          type: boolean
+        manifestFetchedAt:
+          type: string
+          format: date-time
+
+    CreateRunsRequest:
+      type: object
+      required: [scenarioId, run, repeat]
+      properties:
+        scenarioId:
+          type: string
+        run:
+          $ref: "#/components/schemas/RunSettings"
+        repeat:
+          type: integer
+          minimum: 1
+          maximum: 5
+          default: 1
+        faults:
+          type: array
+          description: 장애 조건 (§4.6). 담당 C가 형식을 정하며 바뀔 수 있다.
+          items:
+            $ref: "#/components/schemas/FaultCondition"
+
+    FaultCondition:
+      type: object
+      description: 초안. 담당 C가 장애 조건 설정 형식을 정한다.
+      required: [kind, target, startAtSecond]
+      properties:
+        kind:
+          type: string
+          enum: [LATENCY, ERROR_RATE, DISCONNECT]
+        target:
+          type: string
+          description: manifest가 허용하는 장애 대상 ID
+        startAtSecond:
+          type: integer
+          minimum: 0
+          description: 0이면 PREPARING에서 적용
+        durationSeconds:
+          type: integer
+          minimum: 1
+          description: 비우면 실험이 끝날 때까지
+        latencyMillis:
+          type: integer
+          minimum: 0
+        jitterMillis:
+          type: integer
+          minimum: 0
+        errorRatePercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+
+    RunBatch:
+      type: object
+      required: [batchId, runs]
+      properties:
+        batchId:
+          type: string
+          format: uuid
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunSummary"
+
+    RunState:
+      type: string
+      enum: [QUEUED, PREPARING, RUNNING, VERIFYING, COMPLETED, CANCELLED, ABORTED, FAILED]
+
+    EndReason:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum:
+            - COMPLETED
+            - CANCELLED_BY_USER
+            - BATCH_CANCELLED
+            - KILL_SWITCH
+            - AUTO_ABORT
+            - TARGET_UNAVAILABLE
+            - PREPARE_FAILED
+            - LOAD_ERROR
+            - POSTPROCESS_TIMEOUT
+            - VERIFY_ERROR
+        message:
+          type: string
+          description: 사람이 읽는 설명 (예 "메모리 90% 3초 지속")
+
+    RunSummary:
+      type: object
+      required: [runId, batchId, scenarioId, strategy, state, requestedBy, createdAt]
+      properties:
+        runId:
+          type: string
+          format: uuid
+        batchId:
+          type: string
+          format: uuid
+        batchIndex:
+          type: integer
+          minimum: 1
+        scenarioId:
+          type: string
+        strategy:
+          $ref: "#/components/schemas/StrategySelection"
+        state:
+          $ref: "#/components/schemas/RunState"
+        queuePosition:
+          type: integer
+          minimum: 0
+          description: QUEUED일 때 앞에 남은 실험 수
+        requestedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        summary:
+          $ref: "#/components/schemas/SummaryMetrics"
+
+    RunPage:
+      type: object
+      required: [items, page, size, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunSummary"
+        page:
+          type: integer
+        size:
+          type: integer
+        total:
+          type: integer
+
+    RunDetail:
+      allOf:
+        - $ref: "#/components/schemas/RunSummary"
+        - type: object
+          required: [settings, manifestVersion]
+          properties:
+            settings:
+              $ref: "#/components/schemas/RunSettings"
+            faults:
+              type: array
+              items:
+                $ref: "#/components/schemas/FaultCondition"
+            manifestVersion:
+              type: string
+            commits:
+              type: object
+              description: 서비스 이름 → 이미지의 커밋 해시 (결정 013)
+              additionalProperties:
+                type: string
+            endReason:
+              $ref: "#/components/schemas/EndReason"
+            verification:
+              $ref: "#/components/schemas/VerifyResult"
+
+    SummaryMetrics:
+      type: object
+      description: 결과 요약 (§4.4). 실험이 끝난 뒤 채운다.
+      properties:
+        avgTps:
+          type: number
+        maxTps:
+          type: number
+        avgSuccessTps:
+          type: number
+        latencyMillis:
+          $ref: "#/components/schemas/LatencyPercentiles"
+        errorRate:
+          type: number
+        rejectionRate:
+          type: number
+        contentionRate:
+          type: number
+        scenario:
+          type: object
+          description: 시나리오 지표 요약. 키는 MetricDefinition.id
+          additionalProperties:
+            type: number
+
+    LatencyPercentiles:
+      type: object
+      description: 성공한 요청만으로 계산한 응답 시간 (ms). 성공이 없으면 비운다.
+      properties:
+        p50:
+          type: number
+        p95:
+          type: number
+        p99:
+          type: number
+
+    OutcomeCounts:
+      type: object
+      description: 응답 분류 네 가지(§4.3)의 개수
+      required: [success, rejected, contention, failure]
+      properties:
+        success:
+          type: integer
+          minimum: 0
+        rejected:
+          type: integer
+          minimum: 0
+        contention:
+          type: integer
+          minimum: 0
+        failure:
+          type: integer
+          minimum: 0
+
+    Phase:
+      type: string
+      description: 차트 배경 구간. 장애 구간은 `faultActive`로 따로 표시한다.
+      enum: [WARMUP, RAMP, HOLD, SURGE, POSTPROCESS]
+
+    MetricSample:
+      type: object
+      description: |
+        1초 지표 하나. SSE `metrics` 이벤트 본문이자 `/metrics`의 원소다.
+        요청 지표는 load-runner, 서버 지표는 Prometheus에서 온다(결정 007).
+        서버 지표가 아직 없으면 null로 보내고, 저장된 시계열에는 나중에 채운다.
+      required: [runId, second, phase, faultActive, outcomes, tps, successTps, latencyMillis,
+                 errorRate, rejectionRate, contentionRate, activeVirtualUsers, scenario]
+      properties:
+        runId:
+          type: string
+          format: uuid
+        second:
+          type: integer
+          minimum: 0
+          description: 부하 시작부터 경과 초. SSE `id`와 같다.
+        phase:
+          $ref: "#/components/schemas/Phase"
+        faultActive:
+          type: boolean
+        outcomes:
+          $ref: "#/components/schemas/OutcomeCounts"
+        tps:
+          type: number
+          description: 1초 동안 끝난 공통 지표 대상 요청 수 (네 분류 합)
+        successTps:
+          type: number
+        latencyMillis:
+          $ref: "#/components/schemas/LatencyPercentiles"
+        errorRate:
+          type: number
+          minimum: 0
+          maximum: 1
+        rejectionRate:
+          type: number
+          minimum: 0
+          maximum: 1
+        contentionRate:
+          type: number
+          minimum: 0
+          maximum: 1
+        activeVirtualUsers:
+          type: integer
+          minimum: 0
+        dbActiveConnections:
+          type: [integer, "null"]
+          description: 서버 지표. 대상 서비스 커넥션 풀의 사용 중 커넥션 수
+        targetCpu:
+          type: [number, "null"]
+          minimum: 0
+          description: 서버 지표. 대상 컨테이너 CPU 사용률 (CPU 상한 대비 0 ~ 1)
+        scenario:
+          type: object
+          description: 시나리오 지표. 키는 MetricDefinition.id, 값이 없으면 null.
+          additionalProperties:
+            type: [number, "null"]
+
+    RunStateEvent:
+      type: object
+      description: SSE `state`, `end` 이벤트 본문
+      required: [runId, state, at]
+      properties:
+        runId:
+          type: string
+          format: uuid
+        state:
+          $ref: "#/components/schemas/RunState"
+        at:
+          type: string
+          format: date-time
+        queuePosition:
+          type: integer
+          minimum: 0
+        endReason:
+          $ref: "#/components/schemas/EndReason"
+
+    SafetyAlert:
+      type: object
+      description: SSE `alert` 이벤트 본문 (§4.9)
+      required: [runId, kind, at, message]
+      properties:
+        runId:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [MEMORY_WARNING, AUTO_ABORT, KILL_SWITCH]
+        at:
+          type: string
+          format: date-time
+        message:
+          type: string
+
+    ScenarioEvent:
+      type: object
+      description: SSE `scenario-event` 본문 (P1, §4.14)
+      required: [runId, eventId, second, at]
+      properties:
+        runId:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          description: manifest `events[].id`
+        second:
+          type: integer
+        at:
+          type: string
+          format: date-time
+        attributes:
+          type: object
+          additionalProperties:
+            type: string
+
+    KillSwitch:
+      type: object
+      required: [engaged]
+      properties:
+        engaged:
+          type: boolean
+        engagedAt:
+          type: string
+          format: date-time
+        engagedBy:
+          type: string
