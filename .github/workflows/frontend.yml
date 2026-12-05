@@ -1,5 +1,6 @@
 # 프런트엔드 빌드와 배포 (결정 기록 013)
 # PR: 빌드만 한다. main: 통과하면 서버의 배포 스크립트를 부른다. 서버가 edge 이미지에 프런트엔드를 빌드해 넣는다.
+# 계약(contract.yaml)이 바뀌어도 돈다. 생성 타입(frontend/src/api/contract.gen.ts)이 계약과 같은지 보고, 타입 검사로 프런트엔드가 깨지는지 본다.
 # 배포는 backend.yml 과 같은 concurrency 그룹 deploy 를 써서 한 번에 하나만 돈다.
 name: frontend
 
@@ -7,11 +8,13 @@ on:
   pull_request:
     paths:
       - "frontend/**"
+      - "platform/scenario-contract/src/main/openapi/contract.yaml"
       - ".github/workflows/frontend.yml"
   push:
     branches: [main]
     paths:
       - "frontend/**"
+      - "platform/scenario-contract/src/main/openapi/contract.yaml"
       - ".github/workflows/frontend.yml"
   workflow_dispatch:
 
@@ -35,8 +38,20 @@ jobs:
         with:
           node-version-file: frontend/.nvmrc
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            frontend/tools/typegen/package-lock.json
       - run: npm ci
+      - run: npm run typegen:install
+      - run: npm run gen:api
+      - name: Generated types match contract.yaml
+        run: |
+          if [ -n "$(git status --porcelain -- src/api)" ]; then
+            git status --porcelain -- src/api
+            git diff -- src/api
+            echo "::error::src/api/contract.gen.ts is stale. Run 'npm run gen:api' in frontend/ and commit the result."
+            exit 1
+          fi
       - run: npm run build
 
   deploy:
