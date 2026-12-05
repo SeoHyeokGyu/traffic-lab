@@ -35,7 +35,7 @@ services:
       POSTGRES_PASSWORD: ${TARGET_DB_ADMIN_PASSWORD:?infra/.env 에 TARGET_DB_ADMIN_PASSWORD 를 넣는다}
       TICKETING_DB_PASSWORD: ${TICKETING_DB_PASSWORD:?infra/.env 에 TICKETING_DB_PASSWORD 를 넣는다}
       SUBSCRIPTION_DB_PASSWORD: ${SUBSCRIPTION_DB_PASSWORD:?infra/.env 에 SUBSCRIPTION_DB_PASSWORD 를 넣는다}
-      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:?infra/.env 에 ORDER_DB_PASSWORD 를 넣는다}
+      DELIVERY_DB_PASSWORD: ${DELIVERY_DB_PASSWORD:?infra/.env 에 DELIVERY_DB_PASSWORD 를 넣는다}
     volumes:
       - target-db-data:/var/lib/postgresql
       - ./target-db/init:/docker-entrypoint-initdb.d:ro

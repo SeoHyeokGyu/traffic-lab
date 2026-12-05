@@ -6,7 +6,7 @@
 
 ## 1. 공통 규칙
 
-- 대상 DB는 시나리오마다 스키마 하나(`ticketing`, `subscription`, `order`)를 쓰고, 서비스는 자기 스키마 권한만 가진 계정으로 붙는다(결정 004).
+- 대상 DB는 시나리오마다 스키마 하나(`ticketing`, `subscription`, `delivery`)를 쓰고, 서비스는 자기 스키마 권한만 가진 계정으로 붙는다(결정 004).
 - 모든 행에 `run_id`(uuid)를 둔다. `reset`은 `run_id`로 지우고, `prepare`는 새 데이터를 만들기 전에 남은 행을 한 번 더 지운다(§4.7).
 - Redis 키와 Kafka 메시지에도 `runId`를 넣는다. Redis 키는 `<시나리오>:{runId}:...` 형식이라 `reset`이 접두어로 지운다.
 - 시각은 `timestamptz`, 이름은 `snake_case`. 스키마는 각 서비스의 Flyway 마이그레이션으로 만든다(결정 016).

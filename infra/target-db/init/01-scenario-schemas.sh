@@ -21,4 +21,4 @@ SQL
 
 create_scenario_schema ticketing "$TICKETING_DB_PASSWORD"
 create_scenario_schema subscription "$SUBSCRIPTION_DB_PASSWORD"
-create_scenario_schema order "$ORDER_DB_PASSWORD"
+create_scenario_schema delivery "$DELIVERY_DB_PASSWORD"
