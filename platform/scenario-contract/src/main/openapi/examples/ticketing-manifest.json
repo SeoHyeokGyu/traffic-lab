@@ -1,7 +1,7 @@
 {
   "contractVersion": "0.1",
   "scenarioId": "ticketing",
-  "version": "2026-12-05.1",
+  "version": "2026-12-05.2",
   "name": "좌석 지정 티켓 예매",
   "summary": "수천 명이 같은 좌석 배치도에서 동시에 좌석을 고른다",
   "problemType": "동시성 · 대기열",
@@ -85,7 +85,8 @@
       "type": "INTEGER",
       "unit": "석",
       "minimum": 1,
-      "constraintNote": "가상 사용자 수보다 작게"
+      "constraintNote": "가상 사용자 수보다 작게",
+      "defaultValue": 500
     },
     {
       "id": "seatDistribution",
@@ -101,7 +102,8 @@
           "value": "uniform",
           "label": "고르게"
         }
-      ]
+      ],
+      "description": "앞자리에 몰림은 앞쪽 20% 열을 60% 확률로 고른다"
     },
     {
       "id": "holdSeconds",
@@ -109,7 +111,34 @@
       "type": "INTEGER",
       "unit": "초",
       "minimum": 1,
-      "constraintNote": "실험 지속 시간보다 짧게"
+      "constraintNote": "실험 지속 시간보다 짧게",
+      "defaultValue": 20
+    },
+    {
+      "id": "paymentDelayMinMillis",
+      "name": "결제까지 걸리는 시간 (최소)",
+      "type": "INTEGER",
+      "unit": "ms",
+      "defaultValue": 1000,
+      "minimum": 0
+    },
+    {
+      "id": "paymentDelayMaxMillis",
+      "name": "결제까지 걸리는 시간 (최대)",
+      "type": "INTEGER",
+      "unit": "ms",
+      "defaultValue": 3000,
+      "minimum": 0,
+      "constraintNote": "최소보다 크거나 같게"
+    },
+    {
+      "id": "reselectLimit",
+      "name": "좌석을 다시 고르는 횟수",
+      "type": "INTEGER",
+      "unit": "회",
+      "defaultValue": 3,
+      "minimum": 0,
+      "description": "넘으면 그 가상 사용자는 포기한다"
     },
     {
       "id": "unpaidRatio",
