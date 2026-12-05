@@ -361,7 +361,7 @@ MVP(P0) 범위 밖이며, 11~12주차(P1) 또는 14~16주차 확장(P2) 단계�
 **manifest가 담는 것**
 - 이름, 한 줄 소개, 문제 종류
 - 문제 설명, 전략마다의 설명, 시나리오 지표마다의 정의 (마크다운 문자열)
-- 설정 항목과 허용 범위, 전략 목록, 응답 분류 규칙, 허용하는 부하 모양
+- 설정 항목과 허용 범위, 전략 목록, 응답 분류 설명(화면용), 허용하는 부하 모양
 
 **목록 (F-SCN-01, P0)**
 - 카드마다 이름, 한 줄 소개, 문제 종류, 전략 수, 대표 녹화 바로가기가 있다.
@@ -733,9 +733,9 @@ Kafka 전략에서는 컨슈머가 접수를 모두 저장한 뒤에 배정을 �
 | 추적 | 모든 요청에 상관관계 ID, Zipkin에서 `runId`로 조회 가능 |
 | 보안 | 실행 API는 인증 필수, 부하 대상은 내부 네트워크로 제한 |
 
-### 7.1 코드 구조와 배포 단위 (초안)
+### 7.1 코드 구조와 배포 단위
 
-팀이 정한 것이 아니라 검토하면서 낸 안이다. 확정할 항목은 §9의 #8 ~ #12에 있다.
+§9의 #8, #9, #10, #12와 [결정 기록 018](deliverables/decisions/018-load-runner-packaging.md)에서 정했다. 남은 것은 #11뿐이다.
 
 **나누는 기준:** 먼저 플랫폼과 시나리오를 가르고, 시나리오는 패키지가 아니라 Gradle 모듈(배포 단위)로 나눈다.
 
@@ -743,7 +743,8 @@ Kafka 전략에서는 컨슈머가 접수를 모두 저장한 뒤에 배정을 �
 traffic-lab/
 ├── platform/
 │   ├── experiment-service/   # 실행 상태, 결과 · 비교, 지표 집계, 장애 주입, 안전장치
-│   ├── load-runner/          # 부하 생성기 (가상 스레드로 부하 생성)
+│   ├── load-runner-api/      # 부하 코드용 SPI (시나리오 인터페이스, 계측 HTTP 호출기, 실행 컨텍스트). 담당 B
+│   ├── load-runner/          # 부하 생성기 (가상 스레드로 부하 생성, 시나리오 load 모듈을 묶어 실행). 담당 B
 │   ├── discovery-server/     # Eureka 서버
 │   ├── config-server/        # Config 서버
 │   ├── gateway/              # 부하가 지나가는 Gateway (실험 대상, 서버 밖에 열지 않음)
@@ -751,8 +752,8 @@ traffic-lab/
 ├── scenarios/
 │   └── <시나리오>/
 │       ├── services/         # 이 시나리오의 대상 서비스
-│       ├── load/             # 가상 사용자 시나리오 코드 (Java)
-│       └── manifest          # 설정 항목, 전략 목록, 응답 분류 규칙
+│       ├── load/             # 가상 사용자 시나리오 코드 (Java, Gradle 모듈). 시나리오 담당이 쓴다
+│       └── manifest          # 설정 항목, 전략 목록, 응답 분류 설명(화면용)
 ├── frontend/
 └── infra/                    # Docker Compose, Toxiproxy, Prometheus 설정
 ```
@@ -762,7 +763,7 @@ traffic-lab/
 
 | 계약 | 호출 시점 | 하는 일 |
 | --- | --- | --- |
-| `manifest` | 대상 서비스가 뜰 때, 시나리오 목록 · 설정 화면 | 설명 문구, 설정 항목과 허용 범위, 전략 목록, 응답 분류 규칙, 이벤트 종류를 돌려준다. 플랫폼이 저장해 둔다(§4.12) |
+| `manifest` | 대상 서비스가 뜰 때, 시나리오 목록 · 설정 화면 | 설명 문구, 설정 항목과 허용 범위, 전략 목록, 응답 분류 설명(화면용), 이벤트 종류를 돌려준다. 플랫폼이 저장해 둔다(§4.12) |
 | `prepare` | PREPARING | `runId`와 설정을 받아 전략을 고르고 데이터를 초기화한다 (§4.7) |
 | `postprocess` | RUNNING (부하 종료 후) | 후처리를 시작하고 진행률을 돌려준다. 후처리가 없는 시나리오는 구현하지 않는다 |
 | `verify` | VERIFYING | 정합성 검증 결과와 불일치 목록을 돌려준다 |
@@ -775,7 +776,7 @@ traffic-lab/
 | --- | --- | --- | --- |
 | 5.1 티켓 예매 | `ticketing-service` | Redis, PostgreSQL | 진입은 Gateway의 입장 토큰 검증과 서비스의 대기열, 좌석 점유는 서비스 안 |
 | 5.2 공모주 청약 | `subscription-service` | Kafka, PostgreSQL | 접수를 저장하는 방식, 마감 후 배정 배치 |
-| 5.3 배달 주문 | `order-service`, `external-mock` | PostgreSQL, Toxiproxy | `order-service`가 외부를 호출하는 부분 |
+| 5.3 배달 주문 | `delivery-service`, `external-mock` | PostgreSQL, Toxiproxy | `delivery-service`가 외부를 호출하는 부분 |
 
 티켓 예매는 대기열과 좌석 점유를 한 번에 한 축만 바꾸므로 서비스 하나에 패키지로만 나눈다. 청약은 접수와 배정 배치를 한 서비스에 둔다.
 배달 주문은 장애 전파를 보려면 호출하는 쪽과 받는 쪽이 따로 있어야 해서 둘이다.
@@ -788,9 +789,9 @@ traffic-lab/
 **제어 경로와 부하 경로 분리:** 플랫폼 API(실험 실행, 모니터, 킬 스위치)는 부하가 지나가는 Gateway와 다른 진입점을 쓴다.
 같은 Gateway를 쓰면 과부하일 때 취소와 킬 스위치 요청이 들어가지 못한다. 진입점은 리버스 프록시 하나로 두고, 서버 밖에는 이것만 연다([결정 기록 003](deliverables/decisions/003-platform-api-entry.md)).
 
-**모듈 의존 규칙:** 모듈 하나가 배포 단위 하나이고, 각각 별도 프로세스(컨테이너)로 뜬다.
-시나리오 모듈은 `scenario-contract`만 참조한다. 플랫폼 모듈은 시나리오 모듈을 참조하지 않고, 시나리오 모듈끼리도 서로 참조하지 않는다.
-Java와 Spring 버전은 루트에서 한 번에 맞춘다. 가상 사용자 시나리오 코드(`load/`)는 Java이고 `load-runner`가 실행한다. 어떻게 묶어 싣는지는 `load-runner` 구현에서 정한다. `manifest`는 Gradle 모듈이 아니며 같은 시나리오 폴더에 둔다.
+**모듈 의존 규칙:** 서비스 모듈 하나가 배포 단위 하나이고, 각각 별도 프로세스(컨테이너)로 뜬다. 라이브러리 모듈(`scenario-contract`, `load-runner-api`, `scenarios/*/load`)은 배포 단위가 아니다.
+시나리오 모듈은 `scenario-contract`와 `load-runner-api`만 참조한다. 플랫폼 모듈은 시나리오 모듈을 참조하지 않는다. 예외로 `load-runner`가 `scenarios/*/load`를 `runtimeOnly`로 묶는다(결정 018). 시나리오 모듈끼리도 서로 참조하지 않는다. `load-runner`는 대상 서비스 모듈을 참조하지 않는다.
+Java와 Spring 버전은 루트에서 한 번에 맞춘다. 가상 사용자 시나리오 코드(`load/`)는 Java Gradle 모듈이고 `load-runner`가 실행한다. `load-runner`가 빌드 때 `runtimeOnly`로 묶고, 실행 때 시나리오 id로 `ServiceLoader`가 찾는다. 시나리오 코드의 HTTP 호출은 `load-runner-api`의 호출기로만 한다([결정 기록 018](deliverables/decisions/018-load-runner-packaging.md)). `manifest`는 Gradle 모듈이 아니며 같은 시나리오 폴더에 둔다.
 
 **대상 서비스 기동:** 플랫폼 서비스와 인프라는 항상 떠 있고, 대상 서비스는 시나리오별 Compose profile로 나눈다.
 처음에는 실험 전에 사람이 profile로 띄운다. 플랫폼이 준비 단계에서 직접 띄우고 종료 후 내리는 방식은 Docker를 제어할 권한이 필요하다.
@@ -811,22 +812,22 @@ Java와 Spring 버전은 루트에서 한 번에 맞춘다. 가상 사용자 시
 
 ## 9. 결정 필요 사항
 
-| # | 항목 | 선택지 | 권장 (미확정) | 기한 |
+| # | 항목 | 선택지 | 결정 · 권장 | 기한 |
 | --- | --- | --- | --- | --- |
 | 1 | 로그인 방식 | GitHub OAuth / 자체 계정 | **패스키(Spring Security WebAuthn)로 정함** ([결정 기록 011](deliverables/decisions/011-login-passkey.md)) | 2주차 |
 | 2 | 부하 생성기 | k6 실행 제어 / 가상 스레드 기반 자체 구현 | **Java 가상 스레드 자체 구현으로 정함** ([결정 기록 017](deliverables/decisions/017-load-generator-virtual-threads.md), 006 대체) | 2주차 |
 | 3 | 지표 수집 경로 | Prometheus 조회 / 부하 생성기가 Kafka로 직접 전송 / 혼합 | **혼합으로 정함** ([결정 기록 007](deliverables/decisions/007-metrics-path.md)) | 2주차 |
-| 4 | 허용 범위 수치 | 서비스 뼈대 배포 후 측정해 확정 (그 전에는 임시값) | 측정 전 가상 사용자 상한은 1,000명. 상한은 기준 측정으로 정한다 | 4주차 |
+| 4 | 허용 범위 수치 | 서비스 뼈대 배포 후 측정해 확정 (그 전에는 임시값) | 측정 전 가상 사용자 상한은 1,000명. 상한은 기준 측정으로 정한다 | M2 기준 측정 후 |
 | 5 | 시나리오 선택과 담당 배정 | [시나리오 후보](scenario-candidates.md) §6에서 정한다 | **조합 D로 정함** (후보 문서 §5.4). 담당은 A=5.1, B=5.2, C=5.3으로 정함 ([결정 기록 005](deliverables/decisions/005-scenario-owners.md)) | 1주차 |
 | 6 | 부하 방식 기본값 | 가상 사용자 수 고정 / 초당 요청 수 고정 | **실험마다 선택, 기본값은 초당 요청 수 고정** ([결정 기록 008](deliverables/decisions/008-load-mode.md)) | 2주차 |
 | 7 | Gateway 구현 방식 | WebFlux 판 (Redis 토큰 버킷 rate limit 제공) / WebMVC 판 (rate limit이 Bucket4j 기반) | **WebFlux 판으로 정함** ([결정 기록 002](deliverables/decisions/002-gateway-webflux.md)) | 1주차 (인프라 구성 전) |
 | 8 | 플랫폼 서비스 수 | 다섯 개 유지 / 지표 수집 · 장애 주입을 `experiment-service` 모듈로 합침 | **합쳐서 시작으로 정함**. 기준 측정 후 다시 본다 ([결정 기록 010](deliverables/decisions/010-platform-service-count.md)) | 2주차 |
 | 9 | 대상 서비스 소유 | 시나리오끼리 공유 / 시나리오마다 따로 | **시나리오마다 따로로 정함** ([결정 기록 009](deliverables/decisions/009-target-service-ownership.md)) | 2주차 |
 | 10 | 플랫폼 API 진입점 | 부하와 같은 Gateway / 별도 진입점 | **별도 진입점으로 정함** ([결정 기록 003](deliverables/decisions/003-platform-api-entry.md)) | 1주차 (인프라 구성 전) |
-| 11 | 대상 서비스 기동 방식 | 사람이 Compose profile로 띄움 / 플랫폼이 준비 단계에서 띄움 | 사람이 띄우는 방식으로 시작한다(§7.1). 자원 상한 선택(F-EXP-05)을 넣을 때 플랫폼 기동으로 바꾼다 | 4주차 |
+| 11 | 대상 서비스 기동 방식 | 사람이 Compose profile로 띄움 / 플랫폼이 준비 단계에서 띄움 | 사람이 띄우는 방식으로 시작한다(§7.1). 자원 상한 선택(F-EXP-05)을 넣을 때 플랫폼 기동으로 바꾼다 | M2 기준 측정 후 |
 | 12 | 플랫폼 DB와 대상 DB | 같은 PostgreSQL / 따로 | **따로 두기로 정함**. 대상용 안에서는 시나리오마다 스키마를 나눈다 ([결정 기록 004](deliverables/decisions/004-platform-target-db.md)) | 1주차 (인프라 구성 전) |
 
-권장 열은 문서를 검토하면서 낸 의견이며 팀이 결정한 것이 아니다.
+굵게 쓴 항목은 결정한 것이다. #4는 기준 측정으로 정하고, #11은 권장안으로 시작하며 아직 결정하지 않았다.
 
 ## 10. 참고 자료
 
@@ -834,10 +835,8 @@ Java와 Spring 버전은 루트에서 한 번에 맞춘다. 가상 사용자 시
 
 | 주제 | 내용 | 출처 |
 | --- | --- | --- |
-| 부하 생성기 자원 | CPU 80% 이내, 메모리 90% 이내 권장. CPU를 다 쓰면 응답 시간이 실제보다 크게 측정된다. 가상 사용자당 메모리는 기준 측정으로 확인한다(참고: k6는 1~5MB) | [k6 Running large tests](https://grafana.com/docs/k6/latest/testing-guides/running-large-tests/) |
+| 부하 생성기 자원 | CPU 80% 이내, 메모리 90% 이내 권장. CPU를 다 쓰면 응답 시간이 실제보다 크게 측정된다. 가상 사용자당 메모리는 기준 측정으로 확인한다 | [k6 Running large tests](https://grafana.com/docs/k6/latest/testing-guides/running-large-tests/) |
 | 부하 방식 | 닫힌 모델에서는 느린 응답이 요청 수를 줄인다 (coordinated omission) | [k6 Open and closed models](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/) |
-| k6 외부 제어 | REST API로 일시 정지 · 중단. v2.0부터 기본 꺼짐 | [k6 REST API](https://grafana.com/docs/k6/latest/reference/k6-rest-api/) |
-| k6 유예 시간 | `gracefulStop` 기본 30초 | [k6 Graceful stop](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/graceful-stop/) |
 | 장애 주입 | TCP 프록시. `toxicity`는 영향받는 연결의 비율. `POST /reset`으로 전체 해제 | [Toxiproxy README](https://github.com/Shopify/toxiproxy) |
 | Saga 방식 선택 (확장 시나리오용) | 참여자가 적고 단순하면 코레오그래피, 복잡하면 오케스트레이션. 코레오그래피는 종단 모니터링이 더 어렵다 | [AWS Saga choreography](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/saga-choreography.html), [Azure Saga](https://learn.microsoft.com/en-us/azure/architecture/patterns/saga) |
 | Outbox (확장 시나리오용) | DB 저장과 메시지 발행을 원자적으로 묶는다. 릴레이가 같은 메시지를 두 번 발행할 수 있다 | [Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html), [Idempotent consumer](https://microservices.io/patterns/communication-style/idempotent-consumer.html) |

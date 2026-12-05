@@ -1,7 +1,7 @@
 # A 담당: discovery-server, config-server, gateway, experiment-service, edge, sample-service
 # 호스트 포트는 127.0.0.1 에만 바인딩한다. 서버에서 포트가 겹치면 infra/.env 로 바꾼다(예: CONFIG_HOST_PORT=18888). 관리 포트 9090 은 어디에도 게시하지 않는다.
 # 이미지 태그는 배포 스크립트가 커밋 해시로 정한다(IMAGE_TAG). 손으로 띄우면 dev 다.
-# 자원 상한(512m, 0.5 CPU)은 추측이며 3~4주차 기준 측정에서 다시 정한다.
+# 자원 상한(512m, 0.5 CPU)은 추측이며 M2 기준 측정에서 다시 정한다.
 
 x-spring-service: &spring-service
   restart: on-failure

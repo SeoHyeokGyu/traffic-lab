@@ -1,14 +1,14 @@
 # 015. 계약 작성 방식
 
 - 상태: 결정
-- 관련: [기능 상세 명세 §7.1](../../features.md#71-코드-구조와-배포-단위-초안) 시나리오 계약, [마일스톤 M1](../../milestones.md#m1-설계--인프라-12주차) A
+- 관련: [기능 상세 명세 §7.1](../../features.md#71-코드-구조와-배포-단위) 시나리오 계약, [마일스톤 M1](../../milestones.md#m1-설계--인프라-12주차) A
 
 ## 결정
 
 시나리오 계약과 실험 실행 API 모두 계약을 먼저 쓴다(spec-first). 지표 · SSE 메시지 스키마도 같은 OpenAPI 파일의 `components/schemas`에 둔다.
 
 - 원본: `platform/scenario-contract/`의 OpenAPI YAML. 사람이 직접 쓴다.
-- 생성: OpenAPI 생성기로 Java 인터페이스 · DTO와 TypeScript 타입을 빌드 때 만든다. 생성된 코드는 커밋하지 않는다.
+- 생성: OpenAPI 생성기로 Java 인터페이스 · DTO를 빌드 때 만든다(커밋하지 않는다). TypeScript 타입은 `frontend/src/api/contract.gen.ts`에 커밋하고, CI가 커밋된 파일이 계약과 맞는지 검사한다.
 - 구현이 계약과 다르면 컴파일이 실패하게 한다.
 - 계약 변경은 PR로 하고, 그 계약을 구현하거나 쓰는 담당자에게 알려 머지 전에 볼 시간을 준다(결정 014).
 

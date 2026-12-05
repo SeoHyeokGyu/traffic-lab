@@ -2,7 +2,7 @@
 
 > 상태: 확정. A가 1주차에 B · C 검토 없이 확정했다. 바꿀 때는 PR로 올리고 B와 C에게 알린다(결정 [014](../deliverables/decisions/014-collaboration-rules.md), [015](../deliverables/decisions/015-contract-first.md)).
 > 원본: [`platform/scenario-contract/src/main/openapi/contract.yaml`](../../platform/scenario-contract/src/main/openapi/contract.yaml)
-> 근거: [결정 기록 015](../deliverables/decisions/015-contract-first.md)(계약 먼저), [007](../deliverables/decisions/007-metrics-path.md)(지표 경로), [006](../deliverables/decisions/006-load-generator.md)(부하 생성기 경계)
+> 근거: [결정 기록 015](../deliverables/decisions/015-contract-first.md)(계약 먼저), [007](../deliverables/decisions/007-metrics-path.md)(지표 경로), [017](../deliverables/decisions/017-load-generator-virtual-threads.md)(부하 생성기), [018](../deliverables/decisions/018-load-runner-packaging.md)(부하 코드를 묶는 방식)
 
 이 문서는 OpenAPI 파일로 표현하지 못하는 규칙과, 계약을 그렇게 정한 이유를 적는다. 요청 · 응답 형식은 OpenAPI 파일이 기준이다.
 
@@ -53,11 +53,11 @@
 
 ## 4. 응답 분류는 가상 사용자 시나리오 코드가 한다
 
-manifest의 `responseClasses`는 화면용 설명일 뿐이다. 실제 분류는 응답을 받는 쪽인 가상 사용자 시나리오 코드가 요청마다 표시하고, `load-runner`가 1초 단위로 센다.
+manifest의 `responseClasses`는 화면용 설명일 뿐 규칙이 아니다. 분류는 셋이 나눠 맡는다. 응답을 받는 가상 사용자 시나리오 코드가 요청마다 분류를 정하고, `load-runner-api`의 호출기가 그 분류를 예정 시각부터 잰 지연과 함께 기록하며, `load-runner`가 1초 단위로 센다.
 
-- 요청마다 두 값을 단다: 요청 종류(공통 지표 대상인 주 요청인지, 보조 요청인지)와 분류(`success`, `rejected`, `contention`, `failure`).
+- 시나리오 코드가 요청마다 두 값을 호출기에 넘긴다: 요청 종류(공통 지표 대상인 주 요청인지, 보조 요청인지)와 분류(`success`, `rejected`, `contention`, `failure`).
 - 분류 근거(상태 코드, 응답 본문의 코드)는 대상 서비스와 가상 사용자 시나리오 코드를 같은 담당자가 만드므로 시나리오 안에서 맞춘다. 거절과 경합 실패를 상태 코드만으로 가르기 어려워(둘 다 409일 수 있다) 응답 본문에 코드 값을 두기를 권한다.
-- 표시하는 이름과 형식은 B가 부하 생성기 설정 형식과 함께 정한다.
+- 분류를 표시하는 이름과 형식은 `load-runner-api`(SPI)의 일부이며 B가 정한다(결정 018).
 
 ## 5. 실시간 지표 SSE
 
@@ -79,27 +79,26 @@ manifest의 `responseClasses`는 화면용 설명일 뿐이다. 실제 분류는
 
 ## 6. 담당자가 정할 부분
 
-이 초안에는 다른 담당자의 M1 항목에 속하는 형식이 들어 있다. 자리만 잡아 둔 것이며 각 담당자가 고친다.
+이 계약에는 다른 담당자의 M1 항목에 속하는 형식이 들어 있다. 자리만 잡아 둔 것이며 각 담당자가 고친다.
 
 | 스키마 | 담당 | 관련 M1 항목 |
 | --- | --- | --- |
 | `LoadSettings`, `LoadMode`, `LoadShape` | B | 부하 생성기 설정 형식 |
 | `FaultCondition`, manifest의 장애 대상 | C | 장애 조건 설정 형식 |
 | `SummaryMetrics` | C | 비교 화면용 결과 요약 형식 |
-| 응답 분류 표시 형식 (§4) | B | 부하 생성기 설정 형식 |
+| 응답 분류 표시 형식 (§4) | B | `load-runner-api` SPI (M2) |
 
-## 7. 검토 방법
+## 7. 바꾸는 방법
 
-1. 이 문서와 OpenAPI 파일을 PR로 올리고 B와 C에게 알린다(결정 014).
-2. B와 C는 자기 시나리오의 manifest를 예시 JSON으로 써 본다. 표현되지 않는 것이 있으면 PR에 남긴다. 예시는 `platform/scenario-contract/src/main/openapi/examples/`에 둔다.
+1. 계약을 바꾸는 변경은 PR로 올리고 B와 C에게 알려 머지 전에 볼 시간을 준다(결정 014). 이 문서와 OpenAPI 파일, 다시 만든 TypeScript 타입(§1)을 같이 올린다.
+2. B와 C는 자기 시나리오의 manifest를 예시 JSON으로 써 본다. 표현되지 않는 것이 있으면 PR로 계약을 고친다. 예시는 `platform/scenario-contract/src/main/openapi/examples/`에 둔다.
 3. B는 S-03 ~ S-05 목업에 필요한 응답이 다 있는지 본다.
-4. 2주차 끝 점검에서 세 명이 승인하면 상태를 "결정"으로 바꾼다.
 
-## 7.1 예시 manifest
+## 8. 예시 manifest
 
 5.1(A)의 예시는 A가 먼저 써서 형식을 보인다. 5.2, 5.3은 B, C가 쓴다.
 
-## 8. 남은 것
+## 9. 남은 것
 
 - 클라이언트 쪽 생성(`experiment-service`가 `ScenarioApi`를 부르는 코드)은 `experiment-service`를 만들 때 붙인다.
 - 비교, 녹화, 관리자, 로그인 API는 해당 마일스톤에서 더한다.
