@@ -200,8 +200,7 @@ export function ScenarioDetailPage() {
                   : 'border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
               }`}
             >
-              <SlidersHorizontal className="h-4 w-4" />
-              새 실험 설정
+              <SlidersHorizontal className="h-4 w-4" />새 실험 설정
             </Link>
             <Link
               to={`/replays/${manifest.scenarioId}-featured`}
@@ -321,13 +320,12 @@ export function ScenarioDetailPage() {
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {responseClassCards.map((card) => (
-            <div
-              key={card.key}
-              className="rounded-xl border border-slate-800 bg-slate-900/60 p-4"
-            >
+            <div key={card.key} className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
               <div className="flex items-center gap-2">
                 <span className={`h-2 w-2 rounded-full ${card.dot}`} />
-                <span className={`rounded-md border px-2 py-0.5 text-xs font-medium ${card.accent}`}>
+                <span
+                  className={`rounded-md border px-2 py-0.5 text-xs font-medium ${card.accent}`}
+                >
                   {card.title}
                 </span>
               </div>

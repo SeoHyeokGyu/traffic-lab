@@ -225,7 +225,8 @@ export function ReplayPage() {
     [allSamples, currentIndex],
   );
 
-  const currentSample = visibleSamples.length > 0 ? visibleSamples[visibleSamples.length - 1] : null;
+  const currentSample =
+    visibleSamples.length > 0 ? visibleSamples[visibleSamples.length - 1] : null;
   const recordedTimestamp = run?.finishedAt ?? run?.createdAt ?? '2026-12-05T14:30:00Z';
 
   const handleTogglePlay = () => {
@@ -280,11 +281,11 @@ export function ReplayPage() {
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-slate-900/60 px-5 py-4">
         <div className="flex flex-wrap items-center gap-3">
           <RunStateBadge state={run?.state ?? 'COMPLETED'} />
-          <span className="text-sm font-medium text-white">
-            {run?.scenarioId ?? 'ticketing'}
-          </span>
+          <span className="text-sm font-medium text-white">{run?.scenarioId ?? 'ticketing'}</span>
           <span className="font-mono text-xs text-indigo-300">
-            {run ? `${run.strategy.axisId} / ${run.strategy.strategyId}` : 'seat-hold / optimistic-lock'}
+            {run
+              ? `${run.strategy.axisId} / ${run.strategy.strategyId}`
+              : 'seat-hold / optimistic-lock'}
           </span>
         </div>
         <div className="font-mono text-xs text-slate-400">
@@ -321,8 +322,7 @@ export function ReplayPage() {
 
           <div className="flex items-center gap-2">
             <span className="text-xs text-slate-400">재생 속도</span>
-            <div
-              role="group"
+            <fieldset
               aria-label="재생 속도 선택"
               className="inline-flex rounded-lg border border-slate-800 bg-slate-950/80 p-0.5"
             >
@@ -340,7 +340,7 @@ export function ReplayPage() {
                   {option}x
                 </button>
               ))}
-            </div>
+            </fieldset>
           </div>
         </div>
 
