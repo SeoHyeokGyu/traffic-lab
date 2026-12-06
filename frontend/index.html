@@ -5,18 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Traffic Lab — 트래픽 실험 플랫폼</title>
   <script>
-    (function () {
+    (() => {
       try {
-        var stored = localStorage.getItem('traffic-lab-theme');
-        var theme =
+        const stored = localStorage.getItem('traffic-lab-theme');
+        const theme =
           stored === 'light' || stored === 'dark'
             ? stored
-            : window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+            : window.matchMedia?.('(prefers-color-scheme: light)').matches
               ? 'light'
               : 'dark';
         document.documentElement.dataset.theme = theme;
         document.documentElement.style.colorScheme = theme;
-      } catch (e) {}
+      } catch {}
     })();
   </script>
 </head>

@@ -11,9 +11,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { apiClient } from '../api/client';
 import type { RunDetail, RunSummary, ScenarioSummary } from '../api/contract';
+import { getMockRunMetrics } from '../api/mockDetails';
+import { CompareMetricsChart } from '../components/CompareMetricsChart';
 import { RunStateBadge } from '../components/RunStateBadge';
 
-type ComparableRun = RunSummary & Partial<Pick<RunDetail, 'settings' | 'faults' | 'manifestVersion'>>;
+type ComparableRun = RunSummary &
+  Partial<Pick<RunDetail, 'settings' | 'faults' | 'manifestVersion'>>;
 
 interface MetricRowDef {
   id: string;
@@ -256,10 +259,9 @@ export function ComparePage() {
         usedDefault = true;
         const page = await apiClient.listRuns(0);
         const completed = page.items.filter((r) => r.state === 'COMPLETED');
-        loadedRuns = (completed.length >= 2 ? completed : page.items.filter((r) => r.summary)).slice(
-          0,
-          2,
-        );
+        loadedRuns = (
+          completed.length >= 2 ? completed : page.items.filter((r) => r.summary)
+        ).slice(0, 2);
       }
 
       const scenarios = await scenariosPromise;
@@ -289,6 +291,16 @@ export function ComparePage() {
   );
 
   const conditionDiffs = useMemo(() => detectConditionDifferences(runs), [runs]);
+
+  const compareSeries = useMemo(
+    () =>
+      runs.map((run, idx) => ({
+        runId: run.runId,
+        label: `#${idx + 1} ${run.strategy.strategyId}`,
+        samples: getMockRunMetrics(run.runId),
+      })),
+    [runs],
+  );
 
   async function handleCopyUrl() {
     try {
@@ -376,8 +388,8 @@ export function ComparePage() {
             비교할 실험을 2개 이상 선택해 주세요
           </h2>
           <p className="mx-auto mt-2 max-w-md text-sm text-slate-400">
-            현재 불러온 실험이 {runs.length}건입니다. 실행 이력 화면에서 같은 시나리오의 실험 2~4개를
-            선택해 나란히 비교할 수 있습니다.
+            현재 불러온 실험이 {runs.length}건입니다. 실행 이력 화면에서 같은 시나리오의 실험
+            2~4개를 선택해 나란히 비교할 수 있습니다.
           </p>
           <Link
             to="/runs"
@@ -400,8 +412,8 @@ export function ComparePage() {
                 <div className="space-y-1.5">
                   <h2 className="text-sm font-semibold text-amber-200">조건이 다른 실험</h2>
                   <p className="text-xs text-amber-200/80">
-                    비교 중인 실험 사이에 시나리오 또는 실행 조건 차이가 감지되었습니다. 수치 해석 시
-                    주의해 주세요.
+                    비교 중인 실험 사이에 시나리오 또는 실행 조건 차이가 감지되었습니다. 수치 해석
+                    시 주의해 주세요.
                   </p>
                   <ul className="list-disc space-y-0.5 pl-4 text-xs text-amber-100/90">
                     {conditionDiffs.map((reason) => (
@@ -567,7 +579,8 @@ export function ComparePage() {
                         <td className="px-5 py-3.5">
                           <div className="font-medium text-slate-200">{metric.label}</div>
                           <div className="text-[11px] text-slate-500">
-                            {metric.higherIsBetter ? '높을수록 유리' : '낮을수록 유리'} ({metric.unit})
+                            {metric.higherIsBetter ? '높을수록 유리' : '낮을수록 유리'} (
+                            {metric.unit})
                           </div>
                         </td>
 
@@ -610,6 +623,8 @@ export function ComparePage() {
               </table>
             </div>
           </section>
+
+          <CompareMetricsChart series={compareSeries} />
         </>
       )}
     </div>

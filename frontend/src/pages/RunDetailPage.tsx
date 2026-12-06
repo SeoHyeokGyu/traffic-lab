@@ -17,6 +17,7 @@ import { Link, useParams } from 'react-router';
 import { apiClient } from '../api/client';
 import type { EndReason, MetricSample, RunDetail, ScenarioDetail } from '../api/contract';
 import { getMockRunDetail, getMockRunMetrics } from '../api/mockDetails';
+import { MetricsChart } from '../components/MetricsChart';
 import { RunStateBadge } from '../components/RunStateBadge';
 
 const END_REASON_LABELS: Record<EndReason['code'], string> = {
@@ -64,206 +65,11 @@ function formatDateTime(iso?: string): string {
   });
 }
 
-interface SeriesLine {
-  label: string;
-  color: string;
-  values: number[];
-}
-
-interface SvgTimeSeriesChartProps {
-  title: string;
-  unit: string;
-  samples: MetricSample[];
-  series: SeriesLine[];
-}
-
-function SvgTimeSeriesChart({ title, unit, samples, series }: SvgTimeSeriesChartProps) {
-  const width = 640;
-  const height = 210;
-  const padLeft = 46;
-  const padRight = 14;
-  const padTop = 16;
-  const padBottom = 26;
-  const plotW = width - padLeft - padRight;
-  const plotH = height - padTop - padBottom;
-
-  const maxVal = useMemo(() => {
-    let max = 1;
-    for (const s of series) {
-      for (const v of s.values) {
-        if (v > max) max = v;
-      }
-    }
-    return Math.ceil(max * 1.12);
-  }, [series]);
-
-  const count = Math.max(samples.length, 2);
-  const xForIndex = (idx: number) => padLeft + (idx / (count - 1)) * plotW;
-  const yForValue = (val: number) => padTop + plotH - (val / maxVal) * plotH;
-
-  const rampEndIdx = samples.findIndex((s) => s.phase !== 'RAMP');
-  const rampWidth =
-    rampEndIdx > 0 ? xForIndex(rampEndIdx) - padLeft : 0;
-
-  const faultWindows: Array<{ start: number; end: number }> = [];
-  let activeStart: number | null = null;
-  samples.forEach((sample, idx) => {
-    if (sample.faultActive && activeStart === null) {
-      activeStart = idx;
-    } else if (!sample.faultActive && activeStart !== null) {
-      faultWindows.push({ start: activeStart, end: idx - 1 });
-      activeStart = null;
-    }
-  });
-  if (activeStart !== null) {
-    faultWindows.push({ start: activeStart, end: samples.length - 1 });
-  }
-
-  const yTicks = [0, 0.25, 0.5, 0.75, 1];
-  const xTicks = [0, 10, 20, 30, 40, 50, 59].filter((t) => t < samples.length);
-
-  return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-white">
-          {title} <span className="font-normal text-slate-400">({unit})</span>
-        </h3>
-        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
-          {series.map((line) => (
-            <span key={line.label} className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: line.color }} />
-              {line.label}
-            </span>
-          ))}
-          {faultWindows.length > 0 && (
-            <span className="inline-flex items-center gap-1.5 text-rose-300">
-              <span className="h-2 w-2 rounded-sm bg-rose-500/40 ring-1 ring-rose-400/60" />
-              장애 주입 구간
-            </span>
-          )}
-        </div>
-      </div>
-
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="h-52 w-full overflow-visible"
-        role="img"
-        aria-label={title}
-      >
-        {/* RAMP background */}
-        {rampWidth > 0 && (
-          <rect
-            x={padLeft}
-            y={padTop}
-            width={rampWidth}
-            height={plotH}
-            fill="rgba(99, 102, 241, 0.08)"
-          />
-        )}
-
-        {/* Fault active bands */}
-        {faultWindows.map((win) => {
-          const x1 = xForIndex(win.start);
-          const x2 = xForIndex(win.end);
-          return (
-            <rect
-              key={`${win.start}-${win.end}`}
-              x={x1}
-              y={padTop}
-              width={Math.max(4, x2 - x1)}
-              height={plotH}
-              fill="rgba(244, 63, 94, 0.16)"
-            />
-          );
-        })}
-
-        {/* Horizontal grid lines & Y ticks */}
-        {yTicks.map((ratio) => {
-          const val = Math.round(maxVal * ratio);
-          const y = yForValue(val);
-          return (
-            <g key={ratio}>
-              <line
-                x1={padLeft}
-                y1={y}
-                x2={width - padRight}
-                y2={y}
-                stroke="rgba(148, 163, 184, 0.14)"
-                strokeDasharray="3 3"
-              />
-              <text
-                x={padLeft - 6}
-                y={y + 3}
-                textAnchor="end"
-                className="fill-slate-500 font-mono text-[10px]"
-              >
-                {val}
-              </text>
-            </g>
-          );
-        })}
-
-        {/* X axis ticks */}
-        {xTicks.map((sec) => (
-          <text
-            key={sec}
-            x={xForIndex(sec)}
-            y={height - 6}
-            textAnchor="middle"
-            className="fill-slate-500 font-mono text-[10px]"
-          >
-            {sec}s
-          </text>
-        ))}
-
-        {/* Phase labels */}
-        {rampWidth > 28 && (
-          <text
-            x={padLeft + 6}
-            y={padTop + 12}
-            className="fill-indigo-300/70 font-mono text-[9px]"
-          >
-            RAMP
-          </text>
-        )}
-        <text
-          x={padLeft + rampWidth + 8}
-          y={padTop + 12}
-          className="fill-slate-500 font-mono text-[9px]"
-        >
-          HOLD
-        </text>
-
-        {/* Data lines */}
-        {series.map((line) => {
-          const points = line.values
-            .map((v, idx) => `${xForIndex(idx).toFixed(1)},${yForValue(v).toFixed(1)}`)
-            .join(' ');
-          return (
-            <polyline
-              key={line.label}
-              fill="none"
-              stroke={line.color}
-              strokeWidth={2}
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              points={points}
-            />
-          );
-        })}
-      </svg>
-    </div>
-  );
-}
-
 export function RunDetailPage() {
   const { runId } = useParams<{ runId: string }>();
   const [scenarioDetail, setScenarioDetail] = useState<ScenarioDetail | null>(null);
 
-  const detail: RunDetail | null = useMemo(
-    () => (runId ? getMockRunDetail(runId) : null),
-    [runId],
-  );
+  const detail: RunDetail | null = useMemo(() => (runId ? getMockRunDetail(runId) : null), [runId]);
 
   const samples: MetricSample[] = useMemo(
     () => (runId && detail ? getMockRunMetrics(runId) : []),
@@ -294,8 +100,8 @@ export function RunDetailPage() {
         <XCircle className="mx-auto h-10 w-10 text-rose-400" />
         <h1 className="mt-4 text-xl font-semibold text-white">실험 결과를 찾을 수 없습니다</h1>
         <p className="mt-2 text-sm text-slate-400">
-          요청한 실험 ID(<span className="font-mono text-slate-300">{runId ?? '-'}</span>)가 존재하지
-          않습니다.
+          요청한 실험 ID(<span className="font-mono text-slate-300">{runId ?? '-'}</span>)가
+          존재하지 않습니다.
         </p>
         <Link
           to="/runs"
@@ -320,17 +126,6 @@ export function RunDetailPage() {
 
   const summary = detail.summary;
   const verification = detail.verification;
-
-  const tpsSeries: SeriesLine[] = [
-    { label: '전체 TPS', color: '#818cf8', values: samples.map((s) => s.tps) },
-    { label: '성공 TPS', color: '#34d399', values: samples.map((s) => s.successTps) },
-  ];
-
-  const latencySeries: SeriesLine[] = [
-    { label: 'p50', color: '#38bdf8', values: samples.map((s) => s.latencyMillis.p50 ?? 0) },
-    { label: 'p95', color: '#fbbf24', values: samples.map((s) => s.latencyMillis.p95 ?? 0) },
-    { label: 'p99', color: '#fb7185', values: samples.map((s) => s.latencyMillis.p99 ?? 0) },
-  ];
 
   return (
     <div className="mx-auto max-w-6xl space-y-8">
@@ -400,8 +195,7 @@ export function RunDetailPage() {
               to={`/scenarios/${detail.scenarioId}/new`}
               className="inline-flex items-center gap-2 rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-400"
             >
-              <SlidersHorizontal className="h-4 w-4" />
-              새 실험 설정
+              <SlidersHorizontal className="h-4 w-4" />새 실험 설정
             </Link>
           </div>
         </div>
@@ -418,7 +212,8 @@ export function RunDetailPage() {
             {formatNumber(summary?.avgTps)}
           </p>
           <p className="mt-1 text-xs tabular-nums text-slate-400">
-            최대 TPS: <span className="font-mono text-slate-200">{formatNumber(summary?.maxTps)}</span>
+            최대 TPS:{' '}
+            <span className="font-mono text-slate-200">{formatNumber(summary?.maxTps)}</span>
           </p>
         </div>
 
@@ -578,9 +373,9 @@ export function RunDetailPage() {
                   )}
                 </div>
                 <ul className="mt-3 space-y-2">
-                  {verification.mismatches.map((item, idx) => (
+                  {verification.mismatches.map((item) => (
                     <li
-                      key={`${item.checkId}-${idx}`}
+                      key={`${item.checkId}-${item.detail}`}
                       className="flex flex-wrap items-baseline gap-2 rounded-lg border border-rose-500/20 bg-slate-950/60 px-3 py-2 text-xs"
                     >
                       <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-rose-300">
@@ -601,30 +396,7 @@ export function RunDetailPage() {
       </section>
 
       {/* Time-Series Charts */}
-      <section className="space-y-4">
-        <div>
-          <h2 className="text-lg font-semibold text-white">1초 단위 시계열 지표</h2>
-          <p className="text-xs text-slate-400">
-            총 {samples.length}초 구간의 처리량과 응답 지연 추이입니다. RAMP(0~9초) 및 장애 주입
-            구간이 배경으로 표시됩니다.
-          </p>
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-2">
-          <SvgTimeSeriesChart
-            title="처리량 추이"
-            unit="req/s"
-            samples={samples}
-            series={tpsSeries}
-          />
-          <SvgTimeSeriesChart
-            title="응답 지연 추이"
-            unit="ms"
-            samples={samples}
-            series={latencySeries}
-          />
-        </div>
-      </section>
+      <MetricsChart samples={samples} title="1초 단위 시계열 지표" />
 
       {/* Settings & Commit Hash Summary */}
       <section className="grid gap-6 lg:grid-cols-2">
@@ -687,9 +459,9 @@ export function RunDetailPage() {
                   주입된 장애 조건
                 </h3>
                 <ul className="mt-2 space-y-2">
-                  {detail.faults.map((fault, index) => (
+                  {detail.faults.map((fault) => (
                     <li
-                      key={`${fault.target}-${index}`}
+                      key={`${fault.kind}-${fault.target}-${fault.startAtSecond}-${fault.durationSeconds ?? 'end'}`}
                       className="rounded-lg border border-rose-500/20 bg-rose-950/20 px-3 py-2 font-mono text-xs text-rose-200"
                     >
                       {fault.kind} @ {fault.target} ({fault.startAtSecond}s

@@ -1,56 +1,9 @@
-import * as echarts from 'echarts';
 import type { EChartsOption, MarkAreaComponentOption } from 'echarts';
 import { Activity, Clock, Layers } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MetricSample, Phase } from '../api/contract';
-import { useTheme, type Theme } from '../context/ThemeContext';
-
-const CHART_PALETTE: Record<
-  Theme,
-  {
-    tooltipBg: string;
-    tooltipBorder: string;
-    tooltipText: string;
-    axisPointer: string;
-    legendText: string;
-    axisLine: string;
-    axisLabel: string;
-    axisName: string;
-    splitLineX: string;
-    splitLineY: string;
-    phaseLabel: string;
-    faultLabel: string;
-  }
-> = {
-  dark: {
-    tooltipBg: '#0f172a',
-    tooltipBorder: '#334155',
-    tooltipText: '#e2e8f0',
-    axisPointer: '#64748b',
-    legendText: '#cbd5e1',
-    axisLine: '#334155',
-    axisLabel: '#94a3b8',
-    axisName: '#64748b',
-    splitLineX: 'rgba(51, 65, 85, 0.35)',
-    splitLineY: 'rgba(51, 65, 85, 0.45)',
-    phaseLabel: '#94a3b8',
-    faultLabel: '#fda4af',
-  },
-  light: {
-    tooltipBg: '#ffffff',
-    tooltipBorder: '#cbd5e1',
-    tooltipText: '#0f172a',
-    axisPointer: '#94a3b8',
-    legendText: '#334155',
-    axisLine: '#cbd5e1',
-    axisLabel: '#475569',
-    axisName: '#64748b',
-    splitLineX: 'rgba(148, 163, 184, 0.28)',
-    splitLineY: 'rgba(148, 163, 184, 0.35)',
-    phaseLabel: '#475569',
-    faultLabel: '#be123c',
-  },
-};
+import { type Theme, useTheme } from '../context/ThemeContext';
+import { CHART_PALETTE, echarts } from '../lib/echarts';
 
 export interface MetricsChartProps {
   samples: MetricSample[];
@@ -568,9 +521,7 @@ export function MetricsChart({
           <div>
             <div className="mb-1 flex items-center justify-between text-xs text-slate-400">
               <span>TPS · 성공 TPS 및 응답 분류 (req/s)</span>
-              <span className="font-mono text-[11px] text-slate-500">
-                {samples.length}s 수집됨
-              </span>
+              <span className="font-mono text-[11px] text-slate-500">{samples.length}s 수집됨</span>
             </div>
             <EChartCanvas option={throughputOption} height={height} />
           </div>
@@ -579,7 +530,10 @@ export function MetricsChart({
               <span>지연 시간 백분위 (p50 / p95 / p99, ms)</span>
               <span className="font-mono text-[11px] text-slate-500">성공 요청 기준</span>
             </div>
-            <EChartCanvas option={latencyOption} height={Math.max(220, Math.round(height * 0.85))} />
+            <EChartCanvas
+              option={latencyOption}
+              height={Math.max(220, Math.round(height * 0.85))}
+            />
           </div>
         </div>
       ) : activeTab === 'throughput' ? (
