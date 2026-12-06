@@ -55,6 +55,7 @@ jobs:
             echo "::error::src/api/contract.gen.ts is stale. Run 'pnpm run gen:api' in frontend/ and commit the result."
             exit 1
           fi
+      - run: pnpm run check
       - run: pnpm test
       - run: pnpm run build
 

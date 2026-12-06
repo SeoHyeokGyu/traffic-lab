@@ -155,10 +155,7 @@ function createMockSample(runId: string, second: number): MetricSample {
   };
 }
 
-export function useRunStream(
-  runId: string,
-  options?: UseRunStreamOptions,
-): UseRunStreamResult {
+export function useRunStream(runId: string, options?: UseRunStreamOptions): UseRunStreamResult {
   const useMock = options?.mock ?? apiClient.isMockMode;
   const initialState: RunState = options?.initialState ?? 'QUEUED';
 
@@ -187,6 +184,8 @@ export function useRunStream(
 
   // Sync state when runId or initialState changes
   useEffect(() => {
+    void runId;
+    void useMock;
     setState(initialState);
     setQueuePosition(initialState === 'QUEUED' ? 2 : undefined);
     setEndReason(undefined);

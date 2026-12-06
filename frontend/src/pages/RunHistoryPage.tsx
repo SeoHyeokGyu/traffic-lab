@@ -1,10 +1,4 @@
-import {
-  AlertTriangle,
-  ArrowUpDown,
-  Filter,
-  GitCompareArrows,
-  RotateCcw,
-} from 'lucide-react';
+import { AlertTriangle, ArrowUpDown, Filter, GitCompareArrows, RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { apiClient } from '../api/client';
@@ -87,9 +81,7 @@ export function RunHistoryPage() {
 
   const availableStrategies = useMemo(() => {
     const scoped =
-      scenarioFilter === 'ALL'
-        ? runs
-        : runs.filter((run) => run.scenarioId === scenarioFilter);
+      scenarioFilter === 'ALL' ? runs : runs.filter((run) => run.scenarioId === scenarioFilter);
     return Array.from(new Set(scoped.map((run) => run.strategy.strategyId))).sort();
   }, [runs, scenarioFilter]);
 
@@ -120,6 +112,8 @@ export function RunHistoryPage() {
           const bv = b.summary?.errorRate ?? -1;
           return bv - av;
         }
+        default:
+          return 0;
       }
     });
   }, [runs, scenarioFilter, strategyFilter, stateFilter, sortBy]);
@@ -135,8 +129,7 @@ export function RunHistoryPage() {
   );
 
   const hasMixedScenarios = selectedScenarioIds.length > 1;
-  const canCompare =
-    selectedIds.length >= 2 && selectedIds.length <= 4 && !hasMixedScenarios;
+  const canCompare = selectedIds.length >= 2 && selectedIds.length <= 4 && !hasMixedScenarios;
 
   function toggleSelect(runId: string) {
     setSelectedIds((prev) => {
@@ -292,8 +285,7 @@ export function RunHistoryPage() {
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm font-medium text-slate-200">
-              비교 선택{' '}
-              <span className="font-mono text-indigo-300">{selectedIds.length} / 4</span>
+              비교 선택 <span className="font-mono text-indigo-300">{selectedIds.length} / 4</span>
             </span>
             <span className="text-xs text-slate-400">
               {selectedIds.length < 2

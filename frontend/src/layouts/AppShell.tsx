@@ -34,6 +34,7 @@ export function AppShell() {
   const { theme, toggleTheme } = useTheme();
 
   useEffect(() => {
+    void location.pathname;
     setMobileNavOpen(false);
   }, [location.pathname]);
 
@@ -53,10 +54,7 @@ export function AppShell() {
   useEffect(() => {
     let cancelled = false;
     async function loadHeaderState() {
-      const [runsPage, ks] = await Promise.all([
-        apiClient.listRuns(0),
-        apiClient.getKillSwitch(),
-      ]);
+      const [runsPage, ks] = await Promise.all([apiClient.listRuns(0), apiClient.getKillSwitch()]);
       if (cancelled) return;
       const running = runsPage.items.find(
         (run) => run.state === 'RUNNING' || run.state === 'PREPARING' || run.state === 'VERIFYING',
@@ -118,7 +116,13 @@ export function AppShell() {
       </aside>
 
       {mobileNavOpen && (
-        <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="내비게이션 메뉴" id="mobile-nav-drawer">
+        <div
+          className="fixed inset-0 z-40 md:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="내비게이션 메뉴"
+          id="mobile-nav-drawer"
+        >
           <div
             className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs"
             onClick={() => setMobileNavOpen(false)}
@@ -229,8 +233,7 @@ export function AppShell() {
             >
               {killSwitch.engaged ? (
                 <>
-                  <ShieldAlert className="h-3.5 w-3.5" />
-                  킬 스위치 활성화
+                  <ShieldAlert className="h-3.5 w-3.5" />킬 스위치 활성화
                 </>
               ) : (
                 <>

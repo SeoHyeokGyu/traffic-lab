@@ -2,7 +2,9 @@
 
 @layer base {
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "Pretendard Variable", "Pretendard", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-family:
+      -apple-system, BlinkMacSystemFont, "Pretendard Variable", "Pretendard", "Segoe UI", Roboto,
+      "Helvetica Neue", Arial, sans-serif;
   }
 
   .tabular-nums {
@@ -58,10 +60,16 @@ html[data-theme="light"] {
  * In light mode, headings/labels styled with `text-white` on slate surfaces
  * become slate-900, while solid accent buttons keep true white text.
  */
-html[data-theme="light"] .text-white:not(.bg-indigo-500):not(.bg-indigo-600):not(.bg-emerald-500):not(.bg-emerald-600):not(.bg-rose-500):not(.bg-rose-600):not(.bg-amber-500):not(.bg-slate-900) {
+html[data-theme="light"]
+  .text-white:not(.bg-indigo-500):not(.bg-indigo-600):not(.bg-emerald-500):not(.bg-emerald-600):not(
+    .bg-rose-500
+  ):not(.bg-rose-600):not(.bg-amber-500):not(.bg-slate-900) {
   color: #0f172a;
 }
 
-html[data-theme="light"] .hover\:text-white:hover:not(.bg-indigo-500):not(.bg-indigo-600):not(.bg-emerald-500):not(.bg-rose-500) {
+html[data-theme="light"]
+  .hover\:text-white:hover:not(.bg-indigo-500):not(.bg-indigo-600):not(.bg-emerald-500):not(
+    .bg-rose-500
+  ) {
   color: #0f172a;
 }

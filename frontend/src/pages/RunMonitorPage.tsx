@@ -298,7 +298,8 @@ function RunMonitorView({ runId, run }: RunMonitorViewProps) {
             {formatPercent(latest?.errorRate)}
           </p>
           <p className="mt-1 text-[11px] text-slate-500">
-            경합 {formatPercent(latest?.contentionRate)} · 거절 {formatPercent(latest?.rejectionRate)}
+            경합 {formatPercent(latest?.contentionRate)} · 거절{' '}
+            {formatPercent(latest?.rejectionRate)}
           </p>
         </div>
 
@@ -327,7 +328,9 @@ function RunMonitorView({ runId, run }: RunMonitorViewProps) {
         </div>
 
         {feedItems.length === 0 ? (
-          <p className="mt-4 text-xs text-slate-500">수신된 상태 변경 또는 경고 이벤트가 없습니다.</p>
+          <p className="mt-4 text-xs text-slate-500">
+            수신된 상태 변경 또는 경고 이벤트가 없습니다.
+          </p>
         ) : (
           <ul className="mt-4 max-h-64 space-y-2 overflow-y-auto pr-1">
             {feedItems.map((item) => {
