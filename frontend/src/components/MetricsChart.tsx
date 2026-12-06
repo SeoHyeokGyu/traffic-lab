@@ -3,6 +3,54 @@ import type { EChartsOption, MarkAreaComponentOption } from 'echarts';
 import { Activity, Clock, Layers } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MetricSample, Phase } from '../api/contract';
+import { useTheme, type Theme } from '../context/ThemeContext';
+
+const CHART_PALETTE: Record<
+  Theme,
+  {
+    tooltipBg: string;
+    tooltipBorder: string;
+    tooltipText: string;
+    axisPointer: string;
+    legendText: string;
+    axisLine: string;
+    axisLabel: string;
+    axisName: string;
+    splitLineX: string;
+    splitLineY: string;
+    phaseLabel: string;
+    faultLabel: string;
+  }
+> = {
+  dark: {
+    tooltipBg: '#0f172a',
+    tooltipBorder: '#334155',
+    tooltipText: '#e2e8f0',
+    axisPointer: '#64748b',
+    legendText: '#cbd5e1',
+    axisLine: '#334155',
+    axisLabel: '#94a3b8',
+    axisName: '#64748b',
+    splitLineX: 'rgba(51, 65, 85, 0.35)',
+    splitLineY: 'rgba(51, 65, 85, 0.45)',
+    phaseLabel: '#94a3b8',
+    faultLabel: '#fda4af',
+  },
+  light: {
+    tooltipBg: '#ffffff',
+    tooltipBorder: '#cbd5e1',
+    tooltipText: '#0f172a',
+    axisPointer: '#94a3b8',
+    legendText: '#334155',
+    axisLine: '#cbd5e1',
+    axisLabel: '#475569',
+    axisName: '#64748b',
+    splitLineX: 'rgba(148, 163, 184, 0.28)',
+    splitLineY: 'rgba(148, 163, 184, 0.35)',
+    phaseLabel: '#475569',
+    faultLabel: '#be123c',
+  },
+};
 
 export interface MetricsChartProps {
   samples: MetricSample[];
@@ -42,8 +90,9 @@ const PHASE_META: Record<Phase, { label: string; bandColor: string; pillClass: s
 
 type MarkAreaData = NonNullable<MarkAreaComponentOption['data']>;
 
-function buildMarkAreaData(samples: MetricSample[]): MarkAreaData {
+function buildMarkAreaData(samples: MetricSample[], theme: Theme): MarkAreaData {
   if (samples.length === 0) return [];
+  const palette = CHART_PALETTE[theme];
 
   const areas: MarkAreaData = [];
 
@@ -62,7 +111,7 @@ function buildMarkAreaData(samples: MetricSample[]): MarkAreaData {
           xAxis: phaseStart,
           itemStyle: { color: meta.bandColor },
           label: {
-            color: '#94a3b8',
+            color: palette.phaseLabel,
             fontSize: 10,
             fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
             position: 'insideTopLeft',
@@ -84,7 +133,7 @@ function buildMarkAreaData(samples: MetricSample[]): MarkAreaData {
       xAxis: phaseStart,
       itemStyle: { color: lastMeta.bandColor },
       label: {
-        color: '#94a3b8',
+        color: palette.phaseLabel,
         fontSize: 10,
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
         position: 'insideTopLeft',
@@ -113,7 +162,7 @@ function buildMarkAreaData(samples: MetricSample[]): MarkAreaData {
             borderType: 'dashed',
           },
           label: {
-            color: '#fda4af',
+            color: palette.faultLabel,
             fontSize: 10,
             fontWeight: 600,
             position: 'insideTopRight',
@@ -138,7 +187,7 @@ function buildMarkAreaData(samples: MetricSample[]): MarkAreaData {
           borderType: 'dashed',
         },
         label: {
-          color: '#fda4af',
+          color: palette.faultLabel,
           fontSize: 10,
           fontWeight: 600,
           position: 'insideTopRight',
@@ -152,8 +201,13 @@ function buildMarkAreaData(samples: MetricSample[]): MarkAreaData {
   return areas;
 }
 
-function buildThroughputOption(samples: MetricSample[], markAreaData: MarkAreaData): EChartsOption {
+function buildThroughputOption(
+  samples: MetricSample[],
+  markAreaData: MarkAreaData,
+  theme: Theme,
+): EChartsOption {
   const maxSecond = samples.length > 0 ? samples[samples.length - 1].second + 1 : 10;
+  const palette = CHART_PALETTE[theme];
 
   return {
     backgroundColor: 'transparent',
@@ -166,21 +220,21 @@ function buildThroughputOption(samples: MetricSample[], markAreaData: MarkAreaDa
     },
     tooltip: {
       trigger: 'axis',
-      backgroundColor: '#0f172a',
-      borderColor: '#334155',
+      backgroundColor: palette.tooltipBg,
+      borderColor: palette.tooltipBorder,
       textStyle: {
-        color: '#e2e8f0',
+        color: palette.tooltipText,
         fontSize: 12,
       },
       axisPointer: {
         type: 'line',
-        lineStyle: { color: '#64748b', type: 'dashed' },
+        lineStyle: { color: palette.axisPointer, type: 'dashed' },
       },
     },
     legend: {
       top: 4,
       left: 0,
-      textStyle: { color: '#cbd5e1', fontSize: 11 },
+      textStyle: { color: palette.legendText, fontSize: 11 },
       itemWidth: 12,
       itemHeight: 8,
       itemGap: 14,
@@ -190,26 +244,26 @@ function buildThroughputOption(samples: MetricSample[], markAreaData: MarkAreaDa
       min: 0,
       max: Math.max(maxSecond, 5),
       minInterval: 1,
-      axisLine: { lineStyle: { color: '#334155' } },
-      axisTick: { lineStyle: { color: '#334155' } },
+      axisLine: { lineStyle: { color: palette.axisLine } },
+      axisTick: { lineStyle: { color: palette.axisLine } },
       axisLabel: {
-        color: '#94a3b8',
+        color: palette.axisLabel,
         fontSize: 11,
         formatter: (value: number) => `${value}s`,
       },
       splitLine: {
         show: true,
-        lineStyle: { color: 'rgba(51, 65, 85, 0.35)', type: 'dashed' },
+        lineStyle: { color: palette.splitLineX, type: 'dashed' },
       },
     },
     yAxis: {
       type: 'value',
       name: 'req/s',
-      nameTextStyle: { color: '#64748b', fontSize: 11, padding: [0, 20, 0, 0] },
+      nameTextStyle: { color: palette.axisName, fontSize: 11, padding: [0, 20, 0, 0] },
       min: 0,
       axisLine: { show: false },
-      axisLabel: { color: '#94a3b8', fontSize: 11 },
-      splitLine: { lineStyle: { color: 'rgba(51, 65, 85, 0.45)' } },
+      axisLabel: { color: palette.axisLabel, fontSize: 11 },
+      splitLine: { lineStyle: { color: palette.splitLineY } },
     },
     series: [
       {
@@ -270,8 +324,13 @@ function buildThroughputOption(samples: MetricSample[], markAreaData: MarkAreaDa
   };
 }
 
-function buildLatencyOption(samples: MetricSample[], markAreaData: MarkAreaData): EChartsOption {
+function buildLatencyOption(
+  samples: MetricSample[],
+  markAreaData: MarkAreaData,
+  theme: Theme,
+): EChartsOption {
   const maxSecond = samples.length > 0 ? samples[samples.length - 1].second + 1 : 10;
+  const palette = CHART_PALETTE[theme];
 
   return {
     backgroundColor: 'transparent',
@@ -284,21 +343,21 @@ function buildLatencyOption(samples: MetricSample[], markAreaData: MarkAreaData)
     },
     tooltip: {
       trigger: 'axis',
-      backgroundColor: '#0f172a',
-      borderColor: '#334155',
+      backgroundColor: palette.tooltipBg,
+      borderColor: palette.tooltipBorder,
       textStyle: {
-        color: '#e2e8f0',
+        color: palette.tooltipText,
         fontSize: 12,
       },
       axisPointer: {
         type: 'line',
-        lineStyle: { color: '#64748b', type: 'dashed' },
+        lineStyle: { color: palette.axisPointer, type: 'dashed' },
       },
     },
     legend: {
       top: 4,
       left: 0,
-      textStyle: { color: '#cbd5e1', fontSize: 11 },
+      textStyle: { color: palette.legendText, fontSize: 11 },
       itemWidth: 12,
       itemHeight: 8,
       itemGap: 14,
@@ -308,26 +367,26 @@ function buildLatencyOption(samples: MetricSample[], markAreaData: MarkAreaData)
       min: 0,
       max: Math.max(maxSecond, 5),
       minInterval: 1,
-      axisLine: { lineStyle: { color: '#334155' } },
-      axisTick: { lineStyle: { color: '#334155' } },
+      axisLine: { lineStyle: { color: palette.axisLine } },
+      axisTick: { lineStyle: { color: palette.axisLine } },
       axisLabel: {
-        color: '#94a3b8',
+        color: palette.axisLabel,
         fontSize: 11,
         formatter: (value: number) => `${value}s`,
       },
       splitLine: {
         show: true,
-        lineStyle: { color: 'rgba(51, 65, 85, 0.35)', type: 'dashed' },
+        lineStyle: { color: palette.splitLineX, type: 'dashed' },
       },
     },
     yAxis: {
       type: 'value',
       name: 'ms',
-      nameTextStyle: { color: '#64748b', fontSize: 11, padding: [0, 20, 0, 0] },
+      nameTextStyle: { color: palette.axisName, fontSize: 11, padding: [0, 20, 0, 0] },
       min: 0,
       axisLine: { show: false },
-      axisLabel: { color: '#94a3b8', fontSize: 11 },
-      splitLine: { lineStyle: { color: 'rgba(51, 65, 85, 0.45)' } },
+      axisLabel: { color: palette.axisLabel, fontSize: 11 },
+      splitLine: { lineStyle: { color: palette.splitLineY } },
     },
     series: [
       {
@@ -411,15 +470,16 @@ export function MetricsChart({
   title = '실시간 시계열 지표',
 }: MetricsChartProps) {
   const [activeTab, setActiveTab] = useState<ChartTab>('split');
+  const { theme } = useTheme();
 
-  const markAreaData = useMemo(() => buildMarkAreaData(samples), [samples]);
+  const markAreaData = useMemo(() => buildMarkAreaData(samples, theme), [samples, theme]);
   const throughputOption = useMemo(
-    () => buildThroughputOption(samples, markAreaData),
-    [samples, markAreaData],
+    () => buildThroughputOption(samples, markAreaData, theme),
+    [samples, markAreaData, theme],
   );
   const latencyOption = useMemo(
-    () => buildLatencyOption(samples, markAreaData),
-    [samples, markAreaData],
+    () => buildLatencyOption(samples, markAreaData, theme),
+    [samples, markAreaData, theme],
   );
 
   const presentPhases = useMemo(() => {
