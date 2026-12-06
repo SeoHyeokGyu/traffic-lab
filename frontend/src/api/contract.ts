@@ -1,4 +1,4 @@
-// Hand-written layer over contract.gen.ts (generated from contract.yaml by `npm run gen:api`).
+// Hand-written layer over contract.gen.ts (generated from contract.yaml by `pnpm run gen:api`).
 // OpenAPI cannot say which SSE event carries which schema, so that map lives here.
 // Source of the mapping: `GET /api/runs/{runId}/stream` in contract.yaml and docs/design/scenario-contract.md §5.
 
