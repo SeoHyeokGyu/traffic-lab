@@ -1,19 +1,53 @@
+import { lazy, type ReactNode, Suspense } from 'react';
 import { createBrowserRouter } from 'react-router';
+import { RouteErrorBoundary } from './components/RouteErrorBoundary';
 import { AppShell } from './layouts/AppShell';
-import { AdminPage } from './pages/AdminPage';
-import { ComparePage } from './pages/ComparePage';
 import { HomePage } from './pages/HomePage';
-import { NewRunPage } from './pages/NewRunPage';
-import { ReplayPage } from './pages/ReplayPage';
-import { RunDetailPage } from './pages/RunDetailPage';
-import { RunHistoryPage } from './pages/RunHistoryPage';
-import { RunMonitorPage } from './pages/RunMonitorPage';
-import { ScenarioDetailPage } from './pages/ScenarioDetailPage';
+
+const ScenarioDetailPage = lazy(() =>
+  import('./pages/ScenarioDetailPage').then((m) => ({ default: m.ScenarioDetailPage })),
+);
+const NewRunPage = lazy(() =>
+  import('./pages/NewRunPage').then((m) => ({ default: m.NewRunPage })),
+);
+const RunHistoryPage = lazy(() =>
+  import('./pages/RunHistoryPage').then((m) => ({ default: m.RunHistoryPage })),
+);
+const RunMonitorPage = lazy(() =>
+  import('./pages/RunMonitorPage').then((m) => ({ default: m.RunMonitorPage })),
+);
+const RunDetailPage = lazy(() =>
+  import('./pages/RunDetailPage').then((m) => ({ default: m.RunDetailPage })),
+);
+const ComparePage = lazy(() =>
+  import('./pages/ComparePage').then((m) => ({ default: m.ComparePage })),
+);
+const ReplayPage = lazy(() =>
+  import('./pages/ReplayPage').then((m) => ({ default: m.ReplayPage })),
+);
+const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
+const NotFoundPage = lazy(() =>
+  import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })),
+);
+
+function PageSkeleton() {
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="h-24 animate-pulse rounded-2xl bg-slate-900" />
+      <div className="h-64 animate-pulse rounded-xl bg-slate-900" />
+    </div>
+  );
+}
+
+function LazyPage({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<PageSkeleton />}>{children}</Suspense>;
+}
 
 export const router = createBrowserRouter([
   {
     path: '/',
     element: <AppShell />,
+    errorElement: <RouteErrorBoundary />,
     children: [
       {
         index: true,
@@ -21,35 +55,75 @@ export const router = createBrowserRouter([
       },
       {
         path: 'scenarios/:scenarioId',
-        element: <ScenarioDetailPage />,
+        element: (
+          <LazyPage>
+            <ScenarioDetailPage />
+          </LazyPage>
+        ),
       },
       {
         path: 'scenarios/:scenarioId/new',
-        element: <NewRunPage />,
+        element: (
+          <LazyPage>
+            <NewRunPage />
+          </LazyPage>
+        ),
       },
       {
         path: 'runs',
-        element: <RunHistoryPage />,
+        element: (
+          <LazyPage>
+            <RunHistoryPage />
+          </LazyPage>
+        ),
       },
       {
         path: 'runs/:runId/monitor',
-        element: <RunMonitorPage />,
+        element: (
+          <LazyPage>
+            <RunMonitorPage />
+          </LazyPage>
+        ),
       },
       {
         path: 'runs/:runId',
-        element: <RunDetailPage />,
+        element: (
+          <LazyPage>
+            <RunDetailPage />
+          </LazyPage>
+        ),
       },
       {
         path: 'compare',
-        element: <ComparePage />,
+        element: (
+          <LazyPage>
+            <ComparePage />
+          </LazyPage>
+        ),
       },
       {
         path: 'replays/:runId',
-        element: <ReplayPage />,
+        element: (
+          <LazyPage>
+            <ReplayPage />
+          </LazyPage>
+        ),
       },
       {
         path: 'admin',
-        element: <AdminPage />,
+        element: (
+          <LazyPage>
+            <AdminPage />
+          </LazyPage>
+        ),
+      },
+      {
+        path: '*',
+        element: (
+          <LazyPage>
+            <NotFoundPage />
+          </LazyPage>
+        ),
       },
     ],
   },
