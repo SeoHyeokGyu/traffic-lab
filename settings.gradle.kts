@@ -5,6 +5,8 @@ include(
     "platform:config-server",
     "platform:gateway",
     "platform:experiment-service",
+    "platform:load-runner-api",
     "platform:scenario-contract",
+    "scenarios:sample:load",
     "scenarios:sample:services:sample-service",
 )

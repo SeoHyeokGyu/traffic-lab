@@ -57,7 +57,7 @@ manifest의 `responseClasses`는 화면용 설명일 뿐 규칙이 아니다. �
 
 - 시나리오 코드가 요청마다 두 값을 호출기에 넘긴다: 요청 종류(공통 지표 대상인 주 요청인지, 보조 요청인지)와 분류(`success`, `rejected`, `contention`, `failure`).
 - 분류 근거(상태 코드, 응답 본문의 코드)는 대상 서비스와 가상 사용자 시나리오 코드를 같은 담당자가 만드므로 시나리오 안에서 맞춘다. 거절과 경합 실패를 상태 코드만으로 가르기 어려워(둘 다 409일 수 있다) 응답 본문에 코드 값을 두기를 권한다.
-- 분류를 표시하는 이름과 형식은 `load-runner-api`(SPI)의 일부이며 B가 정한다(결정 018).
+- 분류를 표시하는 이름과 형식은 `platform/load-runner-api/`(SPI)의 `Outcome`(SUCCESS, REJECTED, CONTENTION, FAILURE), `RequestKind`(PRIMARY, AUXILIARY), `ResponseClassifier`, `MeasuredHttpClient`, `ScenarioRunContext`, `LoadScenario`로 정의했다(결정 018).
 
 ## 5. 실시간 지표 SSE
 
@@ -83,10 +83,10 @@ manifest의 `responseClasses`는 화면용 설명일 뿐 규칙이 아니다. �
 
 | 스키마 | 담당 | 관련 M1 항목 |
 | --- | --- | --- |
-| `LoadSettings`, `LoadMode`, `LoadShape` | B | 부하 생성기 설정 형식 |
+| `LoadSettings`, `LoadMode`, `LoadShape` | B | 부하 생성기 설정 형식 (확정: `contract.yaml` + `platform/load-runner-api/`) |
 | `FaultCondition`, manifest의 장애 대상 | C | 장애 조건 설정 형식 |
 | `SummaryMetrics` | C | 비교 화면용 결과 요약 형식 |
-| 응답 분류 표시 형식 (§4) | B | `load-runner-api` SPI (M2) |
+| 응답 분류 표시 형식 (§4) | B | `platform/load-runner-api/` SPI (`Outcome`, `RequestKind`, `LoadScenario`) |
 
 ## 7. 바꾸는 방법
 
