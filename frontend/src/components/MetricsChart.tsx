@@ -1,56 +1,9 @@
 import type { EChartsOption, MarkAreaComponentOption } from 'echarts';
-import * as echarts from 'echarts';
 import { Activity, Clock, Layers } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MetricSample, Phase } from '../api/contract';
 import { type Theme, useTheme } from '../context/ThemeContext';
-
-const CHART_PALETTE: Record<
-  Theme,
-  {
-    tooltipBg: string;
-    tooltipBorder: string;
-    tooltipText: string;
-    axisPointer: string;
-    legendText: string;
-    axisLine: string;
-    axisLabel: string;
-    axisName: string;
-    splitLineX: string;
-    splitLineY: string;
-    phaseLabel: string;
-    faultLabel: string;
-  }
-> = {
-  dark: {
-    tooltipBg: '#0f172a',
-    tooltipBorder: '#334155',
-    tooltipText: '#e2e8f0',
-    axisPointer: '#64748b',
-    legendText: '#cbd5e1',
-    axisLine: '#334155',
-    axisLabel: '#94a3b8',
-    axisName: '#64748b',
-    splitLineX: 'rgba(51, 65, 85, 0.35)',
-    splitLineY: 'rgba(51, 65, 85, 0.45)',
-    phaseLabel: '#94a3b8',
-    faultLabel: '#fda4af',
-  },
-  light: {
-    tooltipBg: '#ffffff',
-    tooltipBorder: '#cbd5e1',
-    tooltipText: '#0f172a',
-    axisPointer: '#94a3b8',
-    legendText: '#334155',
-    axisLine: '#cbd5e1',
-    axisLabel: '#475569',
-    axisName: '#64748b',
-    splitLineX: 'rgba(148, 163, 184, 0.28)',
-    splitLineY: 'rgba(148, 163, 184, 0.35)',
-    phaseLabel: '#475569',
-    faultLabel: '#be123c',
-  },
-};
+import { CHART_PALETTE, echarts } from '../lib/echarts';
 
 export interface MetricsChartProps {
   samples: MetricSample[];
