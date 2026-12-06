@@ -1,0 +1,480 @@
+import type {
+  CreateRunsRequest,
+  KillSwitch,
+  RunBatch,
+  RunSummary,
+  ScenarioDetail,
+  ScenarioSummary,
+} from './contract';
+
+export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
+  ticketing: {
+    available: true,
+    manifestFetchedAt: '2026-12-06T05:30:00Z',
+    manifest: {
+      contractVersion: '0.1',
+      scenarioId: 'ticketing',
+      version: '2026-12-06.1',
+      name: '좌석 지정 티켓 예매',
+      summary: '공연 예매 오픈 순간 수천 명이 같은 좌석 배치도에서 경합하는 상황을 재현합니다.',
+      problemType: '진입 제어 · 좌석 경합',
+      description:
+        '대기열 진입 → 순번 확인 → 입장 토큰 발급 → 좌석 점유 → 결제 흐름에서 진입 축과 좌석 점유 전략의 차이를 비교합니다.',
+      axes: [
+        {
+          id: 'seat-hold',
+          name: '좌석 점유',
+          fixedStrategyId: 'pessimistic-lock',
+          strategies: [
+            {
+              id: 'no-lock',
+              name: '락 없음 (기준선)',
+              description: '좌석 상태를 조회한 뒤 바로 점유로 갱신합니다. 중복 판매가 발생하는 기준선입니다.',
+              baseline: true,
+              verificationExpectedToFail: true,
+              priority: 'P0',
+            },
+            {
+              id: 'pessimistic-lock',
+              name: 'DB 비관적 락',
+              description: '`SELECT ... FOR UPDATE`로 좌석 행을 잠그고 점유합니다.',
+              baseline: false,
+              verificationExpectedToFail: false,
+              priority: 'P0',
+            },
+            {
+              id: 'optimistic-lock',
+              name: '낙관적 락',
+              description: '버전 컬럼으로 충돌을 감지하고 일시적 충돌만 재시도합니다.',
+              baseline: false,
+              verificationExpectedToFail: false,
+              priority: 'P0',
+            },
+            {
+              id: 'redis-distributed-lock',
+              name: 'Redis 분산 락',
+              description: '좌석별 분산 락과 펜싱 토큰으로 늦게 도착한 쓰기를 차단합니다.',
+              baseline: false,
+              verificationExpectedToFail: false,
+              priority: 'P0',
+            },
+          ],
+        },
+        {
+          id: 'entry',
+          name: '진입 제어',
+          fixedStrategyId: 'no-queue',
+          strategies: [
+            {
+              id: 'no-queue',
+              name: '대기열 없음 (기준선)',
+              description: '모든 요청이 좌석 점유 API로 바로 유입됩니다.',
+              baseline: true,
+              verificationExpectedToFail: false,
+              priority: 'P0',
+            },
+            {
+              id: 'redis-queue',
+              name: 'Redis 대기열',
+              description: '초당 허용 인원만큼 입장 토큰을 발급해 백엔드 유입을 제어합니다.',
+              baseline: false,
+              verificationExpectedToFail: false,
+              priority: 'P0',
+            },
+          ],
+        },
+      ],
+      settings: [
+        {
+          id: 'seatCount',
+          name: '좌석 수',
+          description: '가상 사용자 수보다 작게 설정해야 경합이 발생합니다.',
+          type: 'INTEGER',
+          unit: '석',
+          defaultValue: 500,
+          minimum: 50,
+          maximum: 2000,
+          constraintNote: '가상 사용자 수보다 작게 설정 권장',
+        },
+        {
+          id: 'seatDistribution',
+          name: '좌석 선택 분포',
+          type: 'ENUM',
+          defaultValue: 'front-heavy',
+          options: [
+            { value: 'front-heavy', label: '앞자리에 몰림 (상위 20% 열에 60%)' },
+            { value: 'uniform', label: '고르게 분포' },
+          ],
+        },
+        {
+          id: 'holdTtlSeconds',
+          name: '점유 유지 시간',
+          description: '실험 지속 시간보다 짧아야 점유 만료 후 재판매를 검증할 수 있습니다.',
+          type: 'INTEGER',
+          unit: '초',
+          defaultValue: 20,
+          minimum: 5,
+          maximum: 120,
+          constraintNote: '실험 지속 시간보다 짧아야 함',
+        },
+        {
+          id: 'lockTimeoutSeconds',
+          name: '락 대기 제한 시간',
+          type: 'INTEGER',
+          unit: '초',
+          defaultValue: 3,
+          minimum: 1,
+          maximum: 10,
+          appliesTo: ['pessimistic-lock', 'redis-distributed-lock'],
+        },
+        {
+          id: 'maxRetries',
+          name: '최대 재시도 횟수',
+          type: 'INTEGER',
+          unit: '회',
+          defaultValue: 3,
+          minimum: 1,
+          maximum: 10,
+          appliesTo: ['optimistic-lock'],
+        },
+        {
+          id: 'admissionRatePerSecond',
+          name: '초당 입장 허용 인원',
+          type: 'INTEGER',
+          unit: '명/초',
+          defaultValue: 100,
+          minimum: 10,
+          maximum: 1000,
+          appliesTo: ['redis-queue'],
+        },
+      ],
+      loadShapes: ['RAMP_HOLD'],
+      metrics: [
+        { id: 'queueLength', name: '대기열 길이', unit: '명', source: 'SERVER', postprocessProgress: false },
+        { id: 'duplicateSales', name: '중복 판매 수', unit: '건', source: 'SERVER', postprocessProgress: false },
+        { id: 'lockWaitP95', name: '락 대기 시간 p95', unit: 'ms', source: 'SERVER', postprocessProgress: false },
+      ],
+      responseClasses: {
+        success: '좌석 점유 성공 (201)',
+        rejected: '이미 점유·판매된 좌석, 매진, 입장 토큰 만료 (403/409/429)',
+        contention: '낙관적 락 재시도 소진, 락 대기 시간 초과 (409)',
+        failure: '5xx 서버 오류, 타임아웃, 연결 실패',
+        primaryRequest: '좌석 점유 요청 (POST /ticketing/seats/{seatId}/hold)',
+      },
+      verificationChecks: [
+        { id: 'noDoubleSale', description: '같은 좌석이 두 명 이상에게 확정된 건수 = 0' },
+        { id: 'confirmedEqualsPaid', description: '확정된 좌석 수 = 결제 완료 수' },
+        { id: 'noExpiredHolds', description: '점유 유지 시간이 지났는데 점유로 남은 좌석 = 0' },
+      ],
+      postprocess: { supported: false },
+    },
+  },
+  subscription: {
+    available: true,
+    manifestFetchedAt: '2026-12-06T05:30:00Z',
+    manifest: {
+      contractVersion: '0.1',
+      scenarioId: 'subscription',
+      version: '2026-12-06.1',
+      name: '공모주 청약',
+      summary: '마감 직전 쓰기 폭주와 마감 후 균등 배정·환불 일괄 처리를 비교합니다.',
+      problemType: '마감 폭주 · 일괄 처리',
+      description:
+        '청약 신청(증거금 예치) → 마감 → 배정 배치 → 환불액 계산 흐름에서 DB 직접 저장과 Kafka 비동기 버퍼링 전략을 비교합니다.',
+      axes: [
+        {
+          id: 'intake',
+          name: '접수 저장 방식',
+          fixedStrategyId: 'db-direct',
+          strategies: [
+            {
+              id: 'db-direct',
+              name: 'DB 직접 저장 (기준선)',
+              description: '요청 스레드가 DB에 청약 내역을 동기 저장합니다.',
+              baseline: true,
+              verificationExpectedToFail: false,
+              priority: 'P0',
+            },
+            {
+              id: 'kafka-buffered',
+              name: 'Kafka 버퍼링 + 컨슈머 저장',
+              description: 'Kafka 발행 확인 후 응답하고, 컨슈머가 중복 방지와 함께 DB에 저장합니다.',
+              baseline: false,
+              verificationExpectedToFail: false,
+              priority: 'P0',
+            },
+          ],
+        },
+      ],
+      settings: [
+        {
+          id: 'offerQuantity',
+          name: '공모 수량',
+          type: 'INTEGER',
+          unit: '주',
+          defaultValue: 10000,
+          minimum: 100,
+          maximum: 1000000,
+        },
+        {
+          id: 'perUserLimit',
+          name: '1인 청약 한도',
+          type: 'INTEGER',
+          unit: '주',
+          defaultValue: 100,
+          minimum: 1,
+          maximum: 10000,
+        },
+      ],
+      loadShapes: ['DEADLINE_SURGE', 'RAMP_HOLD'],
+      metrics: [
+        { id: 'kafkaLag', name: '컨슈머 지연(Lag)', unit: '건', source: 'SERVER', postprocessProgress: false },
+        { id: 'batchProgress', name: '배정 배치 진행률', unit: '%', source: 'SERVER', postprocessProgress: true },
+      ],
+      responseClasses: {
+        success: '청약 접수 성공 (201/202)',
+        rejected: '마감 후 요청 거절, 중복 청약 거절 (409)',
+        contention: 'DB 락 경합 실패',
+        failure: '5xx 서버 오류, 타임아웃, 브로커 장애',
+        primaryRequest: '청약 신청 요청',
+      },
+      verificationChecks: [
+        { id: 'noLoss', description: '접수 성공 응답 수 = DB 저장 건수' },
+        { id: 'noAfterDeadline', description: '마감 시각 이후 저장된 청약 = 0' },
+      ],
+      postprocess: { supported: true },
+    },
+  },
+  delivery: {
+    available: false,
+    manifestFetchedAt: '2026-12-06T05:30:00Z',
+    manifest: {
+      contractVersion: '0.1',
+      scenarioId: 'delivery',
+      version: '2026-12-06.1',
+      name: '점심 피크 배달 주문',
+      summary: '외부 결제 API 지연·장애가 무관한 가게 조회 API까지 번지는 전파 범위를 측정합니다.',
+      problemType: '외부 API 장애 전파',
+      description:
+        'Toxiproxy 지연/실패 주입 환경에서 타임아웃, 즉시 재시도, 지수 백오프, 서킷브레이커 전략의 장애 격리와 회복 시간을 비교합니다.',
+      axes: [
+        {
+          id: 'resilience',
+          name: '장애 격리 전략',
+          fixedStrategyId: 'timeout-only',
+          strategies: [
+            {
+              id: 'timeout-only',
+              name: '타임아웃만 (기준선)',
+              description: '재시도나 서킷브레이커 없이 기본 타임아웃으로만 호출합니다.',
+              baseline: true,
+              verificationExpectedToFail: false,
+              priority: 'P0',
+            },
+            {
+              id: 'immediate-retry',
+              name: '즉시 재시도',
+              description: '실패 시 대기 없이 즉시 재시도합니다. 재시도 증폭 현상을 확인합니다.',
+              baseline: false,
+              verificationExpectedToFail: false,
+              priority: 'P0',
+            },
+            {
+              id: 'backoff-retry',
+              name: '대기 시간 증가 재시도',
+              description: '지수 백오프로 재시도 간격을 늘려 외부 API 부하를 완화합니다.',
+              baseline: false,
+              verificationExpectedToFail: false,
+              priority: 'P0',
+            },
+            {
+              id: 'circuit-breaker',
+              name: '서킷브레이커',
+              description: '실패율 임계치 초과 시 회로를 열어 즉시 실패를 반환하고 스레드를 보호합니다.',
+              baseline: false,
+              verificationExpectedToFail: false,
+              priority: 'P0',
+            },
+          ],
+        },
+      ],
+      settings: [
+        {
+          id: 'storeReadRatio',
+          name: '가게 조회 요청 비율',
+          type: 'INTEGER',
+          unit: '%',
+          defaultValue: 50,
+          minimum: 10,
+          maximum: 90,
+        },
+        {
+          id: 'paymentTimeoutMillis',
+          name: '결제 호출 타임아웃',
+          type: 'INTEGER',
+          unit: 'ms',
+          defaultValue: 2000,
+          minimum: 200,
+          maximum: 10000,
+        },
+        {
+          id: 'circuitFailureRateThreshold',
+          name: '서킷브레이커 실패율 임계치',
+          type: 'INTEGER',
+          unit: '%',
+          defaultValue: 50,
+          minimum: 10,
+          maximum: 90,
+          appliesTo: ['circuit-breaker'],
+        },
+      ],
+      loadShapes: ['RAMP_HOLD'],
+      metrics: [
+        { id: 'retryAmplification', name: '재시도 증폭 배수', unit: 'x', source: 'SERVER', postprocessProgress: false },
+        { id: 'storeReadP99', name: '가게 조회 지연 p99', unit: 'ms', source: 'LOAD', postprocessProgress: false },
+      ],
+      responseClasses: {
+        success: '주문 완료',
+        rejected: '서킷 열림으로 즉시 거절',
+        contention: '없음',
+        failure: '5xx, 타임아웃, 주입된 결제 API 실패',
+        primaryRequest: '주문 생성 요청',
+      },
+      verificationChecks: [
+        { id: 'noDuplicatePayment', description: '같은 주문에 결제 승인 2건 이상 = 0' },
+        { id: 'noOrphanPayment', description: '실패 주문에 남은 결제 승인 = 0' },
+      ],
+      postprocess: { supported: false },
+    },
+  },
+};
+
+export const MOCK_SCENARIOS: ScenarioSummary[] = Object.values(MOCK_SCENARIO_DETAILS).map(
+  ({ manifest, available }) => ({
+    scenarioId: manifest.scenarioId,
+    name: manifest.name,
+    summary: manifest.summary,
+    problemType: manifest.problemType,
+    strategyCount: manifest.axes.reduce((sum, axis) => sum + axis.strategies.length, 0),
+    available,
+  }),
+);
+
+const initialRuns: RunSummary[] = [
+  {
+    runId: '9f4c2a10-7b1e-4d3a-9c81-100000000004',
+    batchId: '9f4c2a10-7b1e-4d3a-9c81-000000000004',
+    batchIndex: 0,
+    scenarioId: 'ticketing',
+    strategy: { axisId: 'seat-hold', strategyId: 'pessimistic-lock' },
+    state: 'RUNNING',
+    requestedBy: 'yang',
+    createdAt: '2026-12-06T06:20:00Z',
+    startedAt: '2026-12-06T06:20:12Z',
+    summary: {
+      avgTps: 412.4,
+      avgSuccessTps: 389.1,
+      latencyMillis: { p50: 28, p95: 84, p99: 142 },
+      errorRate: 0.002,
+      rejectionRate: 0.054,
+      contentionRate: 0.001,
+    },
+  },
+  {
+    runId: '9f4c2a10-7b1e-4d3a-9c81-100000000003',
+    batchId: '9f4c2a10-7b1e-4d3a-9c81-000000000003',
+    batchIndex: 0,
+    scenarioId: 'ticketing',
+    strategy: { axisId: 'seat-hold', strategyId: 'optimistic-lock' },
+    state: 'QUEUED',
+    queuePosition: 1,
+    requestedBy: 'yang',
+    createdAt: '2026-12-06T06:21:05Z',
+  },
+  {
+    runId: '9f4c2a10-7b1e-4d3a-9c81-100000000002',
+    batchId: '9f4c2a10-7b1e-4d3a-9c81-000000000002',
+    batchIndex: 0,
+    scenarioId: 'ticketing',
+    strategy: { axisId: 'seat-hold', strategyId: 'no-lock' },
+    state: 'COMPLETED',
+    requestedBy: 'seo',
+    createdAt: '2026-12-06T05:50:00Z',
+    startedAt: '2026-12-06T05:50:09Z',
+    finishedAt: '2026-12-06T05:51:22Z',
+    summary: {
+      avgTps: 520.8,
+      maxTps: 610.0,
+      avgSuccessTps: 518.2,
+      latencyMillis: { p50: 14, p95: 36, p99: 61 },
+      errorRate: 0.0,
+      rejectionRate: 0.005,
+      contentionRate: 0.0,
+    },
+  },
+  {
+    runId: '9f4c2a10-7b1e-4d3a-9c81-100000000001',
+    batchId: '9f4c2a10-7b1e-4d3a-9c81-000000000001',
+    batchIndex: 0,
+    scenarioId: 'subscription',
+    strategy: { axisId: 'intake', strategyId: 'kafka-buffered' },
+    state: 'COMPLETED',
+    requestedBy: 'kim',
+    createdAt: '2026-12-06T04:40:00Z',
+    startedAt: '2026-12-06T04:40:15Z',
+    finishedAt: '2026-12-06T04:41:55Z',
+    summary: {
+      avgTps: 785.0,
+      maxTps: 1180.0,
+      avgSuccessTps: 781.4,
+      latencyMillis: { p50: 9, p95: 24, p99: 48 },
+      errorRate: 0.001,
+      rejectionRate: 0.004,
+      contentionRate: 0.0,
+    },
+  },
+];
+
+let mockRunsStore: RunSummary[] = [...initialRuns];
+let mockKillSwitch: KillSwitch = { engaged: false };
+
+export function getMockScenarios(): ScenarioSummary[] {
+  return MOCK_SCENARIOS;
+}
+
+export function getMockScenarioDetail(scenarioId: string): ScenarioDetail | null {
+  return MOCK_SCENARIO_DETAILS[scenarioId] ?? null;
+}
+
+export function getMockRuns(): RunSummary[] {
+  return mockRunsStore;
+}
+
+export function getMockRunById(runId: string): RunSummary | null {
+  return mockRunsStore.find((run) => run.runId === runId) ?? null;
+}
+
+export function getMockKillSwitch(): KillSwitch {
+  return mockKillSwitch;
+}
+
+export function createMockRuns(request: CreateRunsRequest): RunBatch {
+  const batchId = crypto.randomUUID();
+  const queuedCount = mockRunsStore.filter((r) => r.state === 'QUEUED').length;
+  const now = new Date().toISOString();
+
+  const created: RunSummary[] = Array.from({ length: request.repeat }, (_, index) => ({
+    runId: crypto.randomUUID(),
+    batchId,
+    batchIndex: index,
+    scenarioId: request.scenarioId,
+    strategy: request.run.strategy,
+    state: 'QUEUED',
+    queuePosition: queuedCount + index + 1,
+    requestedBy: 'local-runner',
+    createdAt: now,
+  }));
+
+  mockRunsStore = [...created.reverse(), ...mockRunsStore];
+  return { batchId, runs: created };
+}
