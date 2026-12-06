@@ -1,9 +1,9 @@
-import * as echarts from 'echarts';
 import type { EChartsOption, MarkAreaComponentOption } from 'echarts';
+import * as echarts from 'echarts';
 import { Activity, Clock, Layers } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MetricSample, Phase } from '../api/contract';
-import { useTheme, type Theme } from '../context/ThemeContext';
+import { type Theme, useTheme } from '../context/ThemeContext';
 
 const CHART_PALETTE: Record<
   Theme,
@@ -568,9 +568,7 @@ export function MetricsChart({
           <div>
             <div className="mb-1 flex items-center justify-between text-xs text-slate-400">
               <span>TPS · 성공 TPS 및 응답 분류 (req/s)</span>
-              <span className="font-mono text-[11px] text-slate-500">
-                {samples.length}s 수집됨
-              </span>
+              <span className="font-mono text-[11px] text-slate-500">{samples.length}s 수집됨</span>
             </div>
             <EChartCanvas option={throughputOption} height={height} />
           </div>
@@ -579,7 +577,10 @@ export function MetricsChart({
               <span>지연 시간 백분위 (p50 / p95 / p99, ms)</span>
               <span className="font-mono text-[11px] text-slate-500">성공 요청 기준</span>
             </div>
-            <EChartCanvas option={latencyOption} height={Math.max(220, Math.round(height * 0.85))} />
+            <EChartCanvas
+              option={latencyOption}
+              height={Math.max(220, Math.round(height * 0.85))}
+            />
           </div>
         </div>
       ) : activeTab === 'throughput' ? (

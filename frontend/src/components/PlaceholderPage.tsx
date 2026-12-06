@@ -38,7 +38,9 @@ export function PlaceholderPage({
 
       {paramEntries.length > 0 && (
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-          <p className="text-xs font-medium uppercase tracking-wider text-slate-400">경로 파라미터</p>
+          <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
+            경로 파라미터
+          </p>
           <dl className="mt-2 flex flex-wrap gap-4">
             {paramEntries.map(([key, value]) => (
               <div key={key}>

@@ -102,8 +102,7 @@ function SvgTimeSeriesChart({ title, unit, samples, series }: SvgTimeSeriesChart
   const yForValue = (val: number) => padTop + plotH - (val / maxVal) * plotH;
 
   const rampEndIdx = samples.findIndex((s) => s.phase !== 'RAMP');
-  const rampWidth =
-    rampEndIdx > 0 ? xForIndex(rampEndIdx) - padLeft : 0;
+  const rampWidth = rampEndIdx > 0 ? xForIndex(rampEndIdx) - padLeft : 0;
 
   const faultWindows: Array<{ start: number; end: number }> = [];
   let activeStart: number | null = null;
@@ -218,11 +217,7 @@ function SvgTimeSeriesChart({ title, unit, samples, series }: SvgTimeSeriesChart
 
         {/* Phase labels */}
         {rampWidth > 28 && (
-          <text
-            x={padLeft + 6}
-            y={padTop + 12}
-            className="fill-indigo-300/70 font-mono text-[9px]"
-          >
+          <text x={padLeft + 6} y={padTop + 12} className="fill-indigo-300/70 font-mono text-[9px]">
             RAMP
           </text>
         )}
@@ -260,10 +255,7 @@ export function RunDetailPage() {
   const { runId } = useParams<{ runId: string }>();
   const [scenarioDetail, setScenarioDetail] = useState<ScenarioDetail | null>(null);
 
-  const detail: RunDetail | null = useMemo(
-    () => (runId ? getMockRunDetail(runId) : null),
-    [runId],
-  );
+  const detail: RunDetail | null = useMemo(() => (runId ? getMockRunDetail(runId) : null), [runId]);
 
   const samples: MetricSample[] = useMemo(
     () => (runId && detail ? getMockRunMetrics(runId) : []),
@@ -294,8 +286,8 @@ export function RunDetailPage() {
         <XCircle className="mx-auto h-10 w-10 text-rose-400" />
         <h1 className="mt-4 text-xl font-semibold text-white">실험 결과를 찾을 수 없습니다</h1>
         <p className="mt-2 text-sm text-slate-400">
-          요청한 실험 ID(<span className="font-mono text-slate-300">{runId ?? '-'}</span>)가 존재하지
-          않습니다.
+          요청한 실험 ID(<span className="font-mono text-slate-300">{runId ?? '-'}</span>)가
+          존재하지 않습니다.
         </p>
         <Link
           to="/runs"
@@ -400,8 +392,7 @@ export function RunDetailPage() {
               to={`/scenarios/${detail.scenarioId}/new`}
               className="inline-flex items-center gap-2 rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-400"
             >
-              <SlidersHorizontal className="h-4 w-4" />
-              새 실험 설정
+              <SlidersHorizontal className="h-4 w-4" />새 실험 설정
             </Link>
           </div>
         </div>
@@ -418,7 +409,8 @@ export function RunDetailPage() {
             {formatNumber(summary?.avgTps)}
           </p>
           <p className="mt-1 text-xs tabular-nums text-slate-400">
-            최대 TPS: <span className="font-mono text-slate-200">{formatNumber(summary?.maxTps)}</span>
+            최대 TPS:{' '}
+            <span className="font-mono text-slate-200">{formatNumber(summary?.maxTps)}</span>
           </p>
         </div>
 
@@ -578,9 +570,9 @@ export function RunDetailPage() {
                   )}
                 </div>
                 <ul className="mt-3 space-y-2">
-                  {verification.mismatches.map((item, idx) => (
+                  {verification.mismatches.map((item) => (
                     <li
-                      key={`${item.checkId}-${idx}`}
+                      key={`${item.checkId}-${item.detail}`}
                       className="flex flex-wrap items-baseline gap-2 rounded-lg border border-rose-500/20 bg-slate-950/60 px-3 py-2 text-xs"
                     >
                       <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-rose-300">
@@ -687,9 +679,9 @@ export function RunDetailPage() {
                   주입된 장애 조건
                 </h3>
                 <ul className="mt-2 space-y-2">
-                  {detail.faults.map((fault, index) => (
+                  {detail.faults.map((fault) => (
                     <li
-                      key={`${fault.target}-${index}`}
+                      key={`${fault.kind}-${fault.target}-${fault.startAtSecond}-${fault.durationSeconds ?? 'end'}`}
                       className="rounded-lg border border-rose-500/20 bg-rose-950/20 px-3 py-2 font-mono text-xs text-rose-200"
                     >
                       {fault.kind} @ {fault.target} ({fault.startAtSecond}s

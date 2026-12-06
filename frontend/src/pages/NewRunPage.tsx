@@ -2,15 +2,8 @@ import { AlertTriangle, CheckCircle2, Info, Play } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { apiClient } from '../api/client';
-import type {
-  CreateRunsRequest,
-  ScenarioDetail,
-  ScenarioSummary,
-} from '../api/contract';
-import {
-  FaultConditionsEditor,
-  type FaultCondition,
-} from '../components/FaultConditionsEditor';
+import type { CreateRunsRequest, ScenarioDetail, ScenarioSummary } from '../api/contract';
+import { type FaultCondition, FaultConditionsEditor } from '../components/FaultConditionsEditor';
 
 /** 공통 설정 허용 범위 (기능 명세 §4.1, 기준 측정 전 보수적 상한 적용) */
 const COMMON_LIMITS = {
@@ -109,7 +102,8 @@ export function NewRunPage() {
   const visibleScenarioSettings = useMemo(() => {
     if (!detail) return [];
     return detail.manifest.settings.filter(
-      (item) => !item.appliesTo || item.appliesTo.length === 0 || item.appliesTo.includes(strategyId),
+      (item) =>
+        !item.appliesTo || item.appliesTo.length === 0 || item.appliesTo.includes(strategyId),
     );
   }, [detail, strategyId]);
 
@@ -284,7 +278,9 @@ export function NewRunPage() {
 
   const estimatedTotalRequests = useMemo(() => {
     if (mode !== 'FIXED_RATE') return null;
-    const perRun = Math.round(rampSeconds * requestsPerSecond * 0.5 + holdSeconds * requestsPerSecond);
+    const perRun = Math.round(
+      rampSeconds * requestsPerSecond * 0.5 + holdSeconds * requestsPerSecond,
+    );
     return perRun * repeat;
   }, [mode, rampSeconds, holdSeconds, requestsPerSecond, repeat]);
 
@@ -330,10 +326,12 @@ export function NewRunPage() {
   }
 
   if (loading) {
-    return <div className="mx-auto max-w-6xl animate-pulse space-y-4">
-      <div className="h-20 rounded-xl bg-slate-900" />
-      <div className="h-96 rounded-xl bg-slate-900" />
-    </div>;
+    return (
+      <div className="mx-auto max-w-6xl animate-pulse space-y-4">
+        <div className="h-20 rounded-xl bg-slate-900" />
+        <div className="h-96 rounded-xl bg-slate-900" />
+      </div>
+    );
   }
 
   if (!detail) {
@@ -453,7 +451,7 @@ export function NewRunPage() {
 
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <div>
-                <label className="block text-xs font-medium text-slate-300">부하 방식</label>
+                <span className="block text-xs font-medium text-slate-300">부하 방식</span>
                 <div className="mt-1.5 grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -490,7 +488,7 @@ export function NewRunPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300">부하 모양</label>
+                <span className="block text-xs font-medium text-slate-300">부하 모양</span>
                 <div className="mt-1.5 grid grid-cols-2 gap-2">
                   {(['RAMP_HOLD', 'DEADLINE_SURGE'] as const).map((option) => {
                     const allowed =

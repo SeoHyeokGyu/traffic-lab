@@ -29,7 +29,8 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
             {
               id: 'no-lock',
               name: '락 없음 (기준선)',
-              description: '좌석 상태를 조회한 뒤 바로 점유로 갱신합니다. 중복 판매가 발생하는 기준선입니다.',
+              description:
+                '좌석 상태를 조회한 뒤 바로 점유로 갱신합니다. 중복 판매가 발생하는 기준선입니다.',
               baseline: true,
               verificationExpectedToFail: true,
               priority: 'P0',
@@ -150,9 +151,27 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
       ],
       loadShapes: ['RAMP_HOLD'],
       metrics: [
-        { id: 'queueLength', name: '대기열 길이', unit: '명', source: 'SERVER', postprocessProgress: false },
-        { id: 'duplicateSales', name: '중복 판매 수', unit: '건', source: 'SERVER', postprocessProgress: false },
-        { id: 'lockWaitP95', name: '락 대기 시간 p95', unit: 'ms', source: 'SERVER', postprocessProgress: false },
+        {
+          id: 'queueLength',
+          name: '대기열 길이',
+          unit: '명',
+          source: 'SERVER',
+          postprocessProgress: false,
+        },
+        {
+          id: 'duplicateSales',
+          name: '중복 판매 수',
+          unit: '건',
+          source: 'SERVER',
+          postprocessProgress: false,
+        },
+        {
+          id: 'lockWaitP95',
+          name: '락 대기 시간 p95',
+          unit: 'ms',
+          source: 'SERVER',
+          postprocessProgress: false,
+        },
       ],
       responseClasses: {
         success: '좌석 점유 성공 (201)',
@@ -198,7 +217,8 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
             {
               id: 'kafka-buffered',
               name: 'Kafka 버퍼링 + 컨슈머 저장',
-              description: 'Kafka 발행 확인 후 응답하고, 컨슈머가 중복 방지와 함께 DB에 저장합니다.',
+              description:
+                'Kafka 발행 확인 후 응답하고, 컨슈머가 중복 방지와 함께 DB에 저장합니다.',
               baseline: false,
               verificationExpectedToFail: false,
               priority: 'P0',
@@ -228,8 +248,20 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
       ],
       loadShapes: ['DEADLINE_SURGE', 'RAMP_HOLD'],
       metrics: [
-        { id: 'kafkaLag', name: '컨슈머 지연(Lag)', unit: '건', source: 'SERVER', postprocessProgress: false },
-        { id: 'batchProgress', name: '배정 배치 진행률', unit: '%', source: 'SERVER', postprocessProgress: true },
+        {
+          id: 'kafkaLag',
+          name: '컨슈머 지연(Lag)',
+          unit: '건',
+          source: 'SERVER',
+          postprocessProgress: false,
+        },
+        {
+          id: 'batchProgress',
+          name: '배정 배치 진행률',
+          unit: '%',
+          source: 'SERVER',
+          postprocessProgress: true,
+        },
       ],
       responseClasses: {
         success: '청약 접수 성공 (201/202)',
@@ -290,7 +322,8 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
             {
               id: 'circuit-breaker',
               name: '서킷브레이커',
-              description: '실패율 임계치 초과 시 회로를 열어 즉시 실패를 반환하고 스레드를 보호합니다.',
+              description:
+                '실패율 임계치 초과 시 회로를 열어 즉시 실패를 반환하고 스레드를 보호합니다.',
               baseline: false,
               verificationExpectedToFail: false,
               priority: 'P0',
@@ -330,8 +363,20 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
       ],
       loadShapes: ['RAMP_HOLD'],
       metrics: [
-        { id: 'retryAmplification', name: '재시도 증폭 배수', unit: 'x', source: 'SERVER', postprocessProgress: false },
-        { id: 'storeReadP99', name: '가게 조회 지연 p99', unit: 'ms', source: 'LOAD', postprocessProgress: false },
+        {
+          id: 'retryAmplification',
+          name: '재시도 증폭 배수',
+          unit: 'x',
+          source: 'SERVER',
+          postprocessProgress: false,
+        },
+        {
+          id: 'storeReadP99',
+          name: '가게 조회 지연 p99',
+          unit: 'ms',
+          source: 'LOAD',
+          postprocessProgress: false,
+        },
       ],
       responseClasses: {
         success: '주문 완료',
@@ -436,7 +481,7 @@ const initialRuns: RunSummary[] = [
 ];
 
 let mockRunsStore: RunSummary[] = [...initialRuns];
-let mockKillSwitch: KillSwitch = { engaged: false };
+const mockKillSwitch: KillSwitch = { engaged: false };
 
 export function getMockScenarios(): ScenarioSummary[] {
   return MOCK_SCENARIOS;

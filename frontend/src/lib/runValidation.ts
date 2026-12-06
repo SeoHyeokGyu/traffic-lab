@@ -62,11 +62,7 @@ export function validateCommonLoadSettings(input: CommonLoadValidationInput): Fi
   }
 
   if (
-    !isInRange(
-      input.virtualUsers,
-      COMMON_LIMITS.virtualUsers.min,
-      COMMON_LIMITS.virtualUsers.max,
-    )
+    !isInRange(input.virtualUsers, COMMON_LIMITS.virtualUsers.min, COMMON_LIMITS.virtualUsers.max)
   ) {
     errors.push({
       field: 'virtualUsers',
@@ -74,18 +70,14 @@ export function validateCommonLoadSettings(input: CommonLoadValidationInput): Fi
     });
   }
 
-  if (
-    !isInRange(input.rampSeconds, COMMON_LIMITS.rampSeconds.min, COMMON_LIMITS.rampSeconds.max)
-  ) {
+  if (!isInRange(input.rampSeconds, COMMON_LIMITS.rampSeconds.min, COMMON_LIMITS.rampSeconds.max)) {
     errors.push({
       field: 'rampSeconds',
       message: `증가 시간은 ${COMMON_LIMITS.rampSeconds.min}~${COMMON_LIMITS.rampSeconds.max}초 범위여야 합니다.`,
     });
   }
 
-  if (
-    !isInRange(input.holdSeconds, COMMON_LIMITS.holdSeconds.min, COMMON_LIMITS.holdSeconds.max)
-  ) {
+  if (!isInRange(input.holdSeconds, COMMON_LIMITS.holdSeconds.min, COMMON_LIMITS.holdSeconds.max)) {
     errors.push({
       field: 'holdSeconds',
       message: `지속 시간은 ${COMMON_LIMITS.holdSeconds.min}~${COMMON_LIMITS.holdSeconds.max}초 범위여야 합니다.`,
@@ -140,8 +132,7 @@ export function calculateEstimatedTotalRequests(input: EstimatedRequestsInput): 
   }
 
   const perRun = Math.round(
-    input.rampSeconds * input.requestsPerSecond * 0.5 +
-      input.holdSeconds * input.requestsPerSecond,
+    input.rampSeconds * input.requestsPerSecond * 0.5 + input.holdSeconds * input.requestsPerSecond,
   );
   return perRun * input.repeat;
 }
