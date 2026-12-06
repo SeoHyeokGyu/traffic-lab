@@ -7,6 +7,10 @@ import type {
   ScenarioDetail,
   ScenarioSummary,
 } from '../api/contract';
+import {
+  FaultConditionsEditor,
+  type FaultCondition,
+} from '../components/FaultConditionsEditor';
 
 /** 공통 설정 허용 범위 (기능 명세 §4.1, 기준 측정 전 보수적 상한 적용) */
 const COMMON_LIMITS = {
@@ -52,6 +56,9 @@ export function NewRunPage() {
   // 시나리오별 설정
   const [scenarioSettings, setScenarioSettings] = useState<Record<string, string | number>>({});
 
+  // 장애 조건 주입 (선택)
+  const [faults, setFaults] = useState<FaultCondition[]>([]);
+
   useEffect(() => {
     let cancelled = false;
     async function load() {
@@ -79,6 +86,7 @@ export function NewRunPage() {
           }
         }
         setScenarioSettings(defaults);
+        setFaults([]);
       }
       setLoading(false);
     }
@@ -216,6 +224,48 @@ export function NewRunPage() {
       }
     }
 
+    // 장애 조건 기본 검증
+    faults.forEach((fault, idx) => {
+      if (Number.isNaN(fault.startAtSecond) || fault.startAtSecond < 0) {
+        list.push({
+          field: `faults.${idx}.startAtSecond`,
+          message: `장애 조건 #${idx + 1}의 시작 시점은 0초 이상이어야 합니다.`,
+        });
+      }
+      if (
+        fault.durationSeconds !== undefined &&
+        (Number.isNaN(fault.durationSeconds) || fault.durationSeconds < 1)
+      ) {
+        list.push({
+          field: `faults.${idx}.durationSeconds`,
+          message: `장애 조건 #${idx + 1}의 유지 시간은 1초 이상이어야 합니다.`,
+        });
+      }
+      if (
+        fault.kind === 'LATENCY' &&
+        (fault.latencyMillis === undefined ||
+          Number.isNaN(fault.latencyMillis) ||
+          fault.latencyMillis < 0)
+      ) {
+        list.push({
+          field: `faults.${idx}.latencyMillis`,
+          message: `장애 조건 #${idx + 1}의 지연 시간은 0ms 이상이어야 합니다.`,
+        });
+      }
+      if (
+        fault.kind === 'ERROR_RATE' &&
+        (fault.errorRatePercent === undefined ||
+          Number.isNaN(fault.errorRatePercent) ||
+          fault.errorRatePercent < 0 ||
+          fault.errorRatePercent > 100)
+      ) {
+        list.push({
+          field: `faults.${idx}.errorRatePercent`,
+          message: `장애 조건 #${idx + 1}의 에러 비율은 0~100% 범위여야 합니다.`,
+        });
+      }
+    });
+
     return list;
   }, [
     mode,
@@ -229,6 +279,7 @@ export function NewRunPage() {
     visibleScenarioSettings,
     scenarioSettings,
     scenarioId,
+    faults,
   ]);
 
   const estimatedTotalRequests = useMemo(() => {
@@ -265,6 +316,7 @@ export function NewRunPage() {
             thinkTimeMillis,
           },
         },
+        ...(faults.length > 0 ? { faults } : {}),
       };
 
       const batch = await apiClient.createRuns(payload);
@@ -642,6 +694,13 @@ export function NewRunPage() {
               ))}
             </div>
           </section>
+
+          {/* 4. 장애 조건 주입 (선택) */}
+          <FaultConditionsEditor
+            faults={faults}
+            onChange={setFaults}
+            scenarioId={detail.manifest.scenarioId}
+          />
         </div>
 
         {/* 우측 요약 및 실행 패널 */}
@@ -670,6 +729,16 @@ export function NewRunPage() {
                 <dt className="text-slate-400">묶음 최대 소요 시간</dt>
                 <dd className="font-mono tabular-nums text-white">
                   약 {maxBatchDurationSeconds}초 ({repeat}회)
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-slate-400">장애 주입</dt>
+                <dd
+                  className={`font-mono tabular-nums ${
+                    faults.length > 0 ? 'font-medium text-amber-300' : 'text-slate-400'
+                  }`}
+                >
+                  {faults.length > 0 ? `${faults.length}건` : '없음'}
                 </dd>
               </div>
             </dl>
