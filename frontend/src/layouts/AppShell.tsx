@@ -5,15 +5,18 @@ import {
   LayoutDashboard,
   LogIn,
   Menu,
+  Moon,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Sun,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { apiClient } from '../api/client';
 import type { KillSwitch, RunSummary } from '../api/contract';
+import { useTheme } from '../context/ThemeContext';
 
 const NAV_ITEMS = [
   { to: '/', label: '대시보드', icon: LayoutDashboard, end: true },
@@ -28,6 +31,7 @@ export function AppShell() {
   const [killSwitch, setKillSwitch] = useState<KillSwitch>({ engaged: false });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const location = useLocation();
+  const { theme, toggleTheme } = useTheme();
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -235,6 +239,20 @@ export function AppShell() {
                 </>
               )}
             </Link>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? '라이트 테마로 전환' : '다크 테마로 전환'}
+              title={theme === 'dark' ? '라이트 테마로 전환' : '다크 테마로 전환'}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-800 bg-slate-900 text-slate-300 transition hover:border-slate-700 hover:text-white"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-4 w-4 text-amber-400" />
+              ) : (
+                <Moon className="h-4 w-4 text-indigo-400" />
+              )}
+            </button>
 
             <Link
               to="/login"
