@@ -29,7 +29,8 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
             {
               id: 'no-lock',
               name: '락 없음 (기준선)',
-              description: '좌석 상태를 조회한 뒤 바로 점유로 갱신합니다. 중복 판매가 발생하는 기준선입니다.',
+              description:
+                '좌석 상태를 조회한 뒤 바로 점유로 갱신합니다. 중복 판매가 발생하는 기준선입니다.',
               baseline: true,
               verificationExpectedToFail: true,
               priority: 'P0',
@@ -150,9 +151,27 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
       ],
       loadShapes: ['RAMP_HOLD'],
       metrics: [
-        { id: 'queueLength', name: '대기열 길이', unit: '명', source: 'SERVER', postprocessProgress: false },
-        { id: 'duplicateSales', name: '중복 판매 수', unit: '건', source: 'SERVER', postprocessProgress: false },
-        { id: 'lockWaitP95', name: '락 대기 시간 p95', unit: 'ms', source: 'SERVER', postprocessProgress: false },
+        {
+          id: 'queueLength',
+          name: '대기열 길이',
+          unit: '명',
+          source: 'SERVER',
+          postprocessProgress: false,
+        },
+        {
+          id: 'duplicateSales',
+          name: '중복 판매 수',
+          unit: '건',
+          source: 'SERVER',
+          postprocessProgress: false,
+        },
+        {
+          id: 'lockWaitP95',
+          name: '락 대기 시간 p95',
+          unit: 'ms',
+          source: 'SERVER',
+          postprocessProgress: false,
+        },
       ],
       responseClasses: {
         success: '좌석 점유 성공 (201)',
@@ -198,7 +217,8 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
             {
               id: 'kafka-buffered',
               name: 'Kafka 버퍼링 + 컨슈머 저장',
-              description: 'Kafka 발행 확인 후 응답하고, 컨슈머가 중복 방지와 함께 DB에 저장합니다.',
+              description:
+                'Kafka 발행 확인 후 응답하고, 컨슈머가 중복 방지와 함께 DB에 저장합니다.',
               baseline: false,
               verificationExpectedToFail: false,
               priority: 'P0',
@@ -228,8 +248,20 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
       ],
       loadShapes: ['DEADLINE_SURGE', 'RAMP_HOLD'],
       metrics: [
-        { id: 'kafkaLag', name: '컨슈머 지연(Lag)', unit: '건', source: 'SERVER', postprocessProgress: false },
-        { id: 'batchProgress', name: '배정 배치 진행률', unit: '%', source: 'SERVER', postprocessProgress: true },
+        {
+          id: 'kafkaLag',
+          name: '컨슈머 지연(Lag)',
+          unit: '건',
+          source: 'SERVER',
+          postprocessProgress: false,
+        },
+        {
+          id: 'batchProgress',
+          name: '배정 배치 진행률',
+          unit: '%',
+          source: 'SERVER',
+          postprocessProgress: true,
+        },
       ],
       responseClasses: {
         success: '청약 접수 성공 (201/202)',
@@ -290,7 +322,8 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
             {
               id: 'circuit-breaker',
               name: '서킷브레이커',
-              description: '실패율 임계치 초과 시 회로를 열어 즉시 실패를 반환하고 스레드를 보호합니다.',
+              description:
+                '실패율 임계치 초과 시 회로를 열어 즉시 실패를 반환하고 스레드를 보호합니다.',
               baseline: false,
               verificationExpectedToFail: false,
               priority: 'P0',
@@ -330,8 +363,20 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
       ],
       loadShapes: ['RAMP_HOLD'],
       metrics: [
-        { id: 'retryAmplification', name: '재시도 증폭 배수', unit: 'x', source: 'SERVER', postprocessProgress: false },
-        { id: 'storeReadP99', name: '가게 조회 지연 p99', unit: 'ms', source: 'LOAD', postprocessProgress: false },
+        {
+          id: 'retryAmplification',
+          name: '재시도 증폭 배수',
+          unit: 'x',
+          source: 'SERVER',
+          postprocessProgress: false,
+        },
+        {
+          id: 'storeReadP99',
+          name: '가게 조회 지연 p99',
+          unit: 'ms',
+          source: 'LOAD',
+          postprocessProgress: false,
+        },
       ],
       responseClasses: {
         success: '주문 완료',
@@ -435,8 +480,56 @@ const initialRuns: RunSummary[] = [
   },
 ];
 
+export interface SafetyHistoryEvent {
+  id: string;
+  kind: 'KILL_SWITCH_ENGAGED' | 'KILL_SWITCH_RELEASED' | 'AUTO_ABORT';
+  actor: string;
+  at: string;
+  detail: string;
+  abortedCount?: number;
+}
+
+export interface RecordingMeta {
+  recorded: boolean;
+  isPublic: boolean;
+  featured: boolean;
+  recordedAt?: string;
+}
+
 let mockRunsStore: RunSummary[] = [...initialRuns];
 let mockKillSwitch: KillSwitch = { engaged: false };
+
+let mockSafetyHistory: SafetyHistoryEvent[] = [
+  {
+    id: 'safety-evt-1',
+    kind: 'AUTO_ABORT',
+    actor: 'system',
+    at: '2026-12-05T14:22:10Z',
+    detail: '자동 중단: 호스트 메모리 91.4% (3초 연속 임계 초과)',
+    abortedCount: 1,
+  },
+];
+
+let mockRecordings: Record<string, RecordingMeta> = {
+  '9f4c2a10-7b1e-4d3a-9c81-100000000002': {
+    recorded: true,
+    isPublic: true,
+    featured: true,
+    recordedAt: '2026-12-06T05:55:00Z',
+  },
+  '9f4c2a10-7b1e-4d3a-9c81-100000000001': {
+    recorded: true,
+    isPublic: false,
+    featured: true,
+    recordedAt: '2026-12-06T04:50:00Z',
+  },
+};
+
+function notifyKillSwitchChanged(next: KillSwitch): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent<KillSwitch>('traffic-lab:kill-switch', { detail: next }));
+  }
+}
 
 export function getMockScenarios(): ScenarioSummary[] {
   return MOCK_SCENARIOS;
@@ -458,7 +551,127 @@ export function getMockKillSwitch(): KillSwitch {
   return mockKillSwitch;
 }
 
+export function engageMockKillSwitch(actor = 'admin'): KillSwitch {
+  const now = new Date().toISOString();
+  let abortedCount = 0;
+
+  mockRunsStore = mockRunsStore.map((run) => {
+    if (
+      run.state === 'QUEUED' ||
+      run.state === 'PREPARING' ||
+      run.state === 'RUNNING' ||
+      run.state === 'VERIFYING'
+    ) {
+      abortedCount += 1;
+      return {
+        ...run,
+        state: 'ABORTED',
+        queuePosition: undefined,
+        finishedAt: now,
+      };
+    }
+    return run;
+  });
+
+  mockKillSwitch = { engaged: true, engagedAt: now, engagedBy: actor };
+  mockSafetyHistory = [
+    {
+      id: crypto.randomUUID(),
+      kind: 'KILL_SWITCH_ENGAGED',
+      actor,
+      at: now,
+      detail:
+        abortedCount > 0
+          ? `킬 스위치 활성화: 진행·대기 중 실험 ${abortedCount}건 즉시 중단`
+          : '킬 스위치 활성화: 새 실험 요청 차단',
+      abortedCount,
+    },
+    ...mockSafetyHistory,
+  ];
+  notifyKillSwitchChanged(mockKillSwitch);
+  return mockKillSwitch;
+}
+
+export function releaseMockKillSwitch(actor = 'admin'): KillSwitch {
+  const now = new Date().toISOString();
+  mockKillSwitch = { engaged: false };
+  mockSafetyHistory = [
+    {
+      id: crypto.randomUUID(),
+      kind: 'KILL_SWITCH_RELEASED',
+      actor,
+      at: now,
+      detail: '킬 스위치 해제: 새 실험 요청 허용',
+    },
+    ...mockSafetyHistory,
+  ];
+  notifyKillSwitchChanged(mockKillSwitch);
+  return mockKillSwitch;
+}
+
+export function getMockSafetyHistory(): SafetyHistoryEvent[] {
+  return mockSafetyHistory;
+}
+
+export function getMockRecordingMap(): Record<string, RecordingMeta> {
+  return { ...mockRecordings };
+}
+
+export function updateMockRecording(
+  runId: string,
+  patch: Partial<RecordingMeta>,
+): Record<string, RecordingMeta> {
+  const targetRun = mockRunsStore.find((r) => r.runId === runId);
+  if (targetRun?.state !== 'COMPLETED') {
+    throw new Error('완료(COMPLETED) 상태의 실험만 녹화로 지정할 수 있습니다.');
+  }
+
+  const current: RecordingMeta = mockRecordings[runId] ?? {
+    recorded: false,
+    isPublic: false,
+    featured: false,
+  };
+
+  const nextRecorded = patch.recorded ?? current.recorded;
+  const nextMeta: RecordingMeta = nextRecorded
+    ? {
+        recorded: true,
+        isPublic: patch.isPublic ?? current.isPublic,
+        featured: patch.featured ?? current.featured,
+        recordedAt: current.recordedAt ?? new Date().toISOString(),
+      }
+    : {
+        recorded: false,
+        isPublic: false,
+        featured: false,
+      };
+
+  const nextMap: Record<string, RecordingMeta> = { ...mockRecordings, [runId]: nextMeta };
+
+  // 시나리오당 대표 녹화는 하나만 유지
+  if (nextMeta.featured) {
+    for (const run of mockRunsStore) {
+      if (run.runId !== runId && run.scenarioId === targetRun.scenarioId && nextMap[run.runId]) {
+        nextMap[run.runId] = { ...nextMap[run.runId], featured: false };
+      }
+    }
+  }
+
+  mockRecordings = nextMap;
+  return { ...mockRecordings };
+}
+
+export function deleteMockRun(runId: string): void {
+  if (mockRecordings[runId]?.recorded) {
+    throw new Error('녹화로 지정된 실험은 녹화 지정을 해제한 뒤에만 삭제할 수 있습니다.');
+  }
+  mockRunsStore = mockRunsStore.filter((run) => run.runId !== runId);
+}
+
 export function createMockRuns(request: CreateRunsRequest): RunBatch {
+  if (mockKillSwitch.engaged) {
+    throw new Error('킬 스위치가 활성화되어 새 실험을 등록할 수 없습니다.');
+  }
   const batchId = crypto.randomUUID();
   const queuedCount = mockRunsStore.filter((r) => r.state === 'QUEUED').length;
   const now = new Date().toISOString();

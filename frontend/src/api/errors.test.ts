@@ -97,7 +97,9 @@ describe('parseProblemResponse', () => {
     expect(err.status).toBe(400);
     expect(err.title).toBe('Invalid Run Settings');
     expect(err.detail).toBe('부하 설정 검증에 실패했습니다.');
-    expect(err.errors).toEqual([{ field: 'load.holdSeconds', message: '지속 시간이 너무 깁니다.' }]);
+    expect(err.errors).toEqual([
+      { field: 'load.holdSeconds', message: '지속 시간이 너무 깁니다.' },
+    ]);
   });
 
   it('fills missing status and title from Response metadata for partial JSON payloads', async () => {

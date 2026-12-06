@@ -12,9 +12,21 @@ interface FaultConditionsEditorProps {
 }
 
 const FAULT_KIND_OPTIONS: ReadonlyArray<{ value: FaultKind; label: string; hint: string }> = [
-  { value: 'LATENCY', label: '지연 주입 (LATENCY)', hint: '응답 지연 및 지터(jitter)를 추가합니다.' },
-  { value: 'ERROR_RATE', label: '에러율 주입 (ERROR_RATE)', hint: '일정 비율의 요청에 오류를 반환합니다.' },
-  { value: 'DISCONNECT', label: '연결 끊김 (DISCONNECT)', hint: '대상과의 네트워크 연결을 차단합니다.' },
+  {
+    value: 'LATENCY',
+    label: '지연 주입 (LATENCY)',
+    hint: '응답 지연 및 지터(jitter)를 추가합니다.',
+  },
+  {
+    value: 'ERROR_RATE',
+    label: '에러율 주입 (ERROR_RATE)',
+    hint: '일정 비율의 요청에 오류를 반환합니다.',
+  },
+  {
+    value: 'DISCONNECT',
+    label: '연결 끊김 (DISCONNECT)',
+    hint: '대상과의 네트워크 연결을 차단합니다.',
+  },
 ];
 
 const FAULT_TARGET_OPTIONS: ReadonlyArray<{ value: FaultTarget; label: string }> = [
@@ -131,9 +143,10 @@ export function FaultConditionsEditor({
         <div className="mt-5 space-y-4">
           {faults.map((fault, index) => {
             const kindMeta = FAULT_KIND_OPTIONS.find((opt) => opt.value === fault.kind);
+            const faultKey = `${fault.kind}-${fault.target}-${fault.startAtSecond}-${fault.durationSeconds ?? 'end'}-${fault.latencyMillis ?? ''}-${fault.errorRatePercent ?? ''}`;
             return (
               <div
-                key={index}
+                key={faultKey}
                 className="rounded-xl border border-slate-800 bg-slate-950/70 p-4"
               >
                 <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-3">

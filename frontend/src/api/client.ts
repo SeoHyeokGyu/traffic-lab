@@ -9,12 +9,22 @@ import type {
 } from './contract';
 import {
   createMockRuns,
+  deleteMockRun,
+  engageMockKillSwitch,
   getMockKillSwitch,
+  getMockRecordingMap,
   getMockRunById,
   getMockRuns,
+  getMockSafetyHistory,
   getMockScenarioDetail,
   getMockScenarios,
+  type RecordingMeta,
+  releaseMockKillSwitch,
+  type SafetyHistoryEvent,
+  updateMockRecording,
 } from './mock';
+
+export type { RecordingMeta, SafetyHistoryEvent };
 
 const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
 
@@ -74,5 +84,46 @@ export const apiClient = {
   async getKillSwitch(): Promise<KillSwitch> {
     if (USE_MOCK) return getMockKillSwitch();
     return fetchJson<KillSwitch>('/api/kill-switch');
+  },
+
+  async engageKillSwitch(): Promise<KillSwitch> {
+    if (USE_MOCK) return engageMockKillSwitch();
+    return fetchJson<KillSwitch>('/api/kill-switch', { method: 'POST' });
+  },
+
+  async releaseKillSwitch(): Promise<KillSwitch> {
+    if (USE_MOCK) return releaseMockKillSwitch();
+    return fetchJson<KillSwitch>('/api/kill-switch', { method: 'DELETE' });
+  },
+
+  async listSafetyHistory(): Promise<SafetyHistoryEvent[]> {
+    if (USE_MOCK) return getMockSafetyHistory();
+    return [];
+  },
+
+  async getRecordingMap(): Promise<Record<string, RecordingMeta>> {
+    if (USE_MOCK) return getMockRecordingMap();
+    return {};
+  },
+
+  async updateRecording(
+    runId: string,
+    patch: Partial<RecordingMeta>,
+  ): Promise<Record<string, RecordingMeta>> {
+    if (USE_MOCK) return updateMockRecording(runId, patch);
+    return {};
+  },
+
+  async deleteRun(runId: string): Promise<void> {
+    if (USE_MOCK) {
+      deleteMockRun(runId);
+      return;
+    }
+    const response = await fetch(`/api/runs/${encodeURIComponent(runId)}`, {
+      method: 'DELETE',
+    });
+    if (!response.ok) {
+      throw new Error(`삭제 실패 (${response.status})`);
+    }
   },
 };

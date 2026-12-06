@@ -9,6 +9,12 @@
   },
   "scripts": {
     "dev": "vite",
+    "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "check": "biome check .",
+    "check:fix": "biome check --write .",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "preview": "vite preview",
@@ -16,6 +22,7 @@
     "gen:api": "tools/typegen/node_modules/.bin/openapi-typescript ../platform/scenario-contract/src/main/openapi/contract.yaml -o src/api/contract.gen.ts"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.10",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

@@ -3,7 +3,6 @@ import {
   GitCompare,
   History,
   LayoutDashboard,
-  LogIn,
   Menu,
   Moon,
   ShieldAlert,
@@ -34,6 +33,7 @@ export function AppShell() {
   const { theme, toggleTheme } = useTheme();
 
   useEffect(() => {
+    void location.pathname;
     setMobileNavOpen(false);
   }, [location.pathname]);
 
@@ -53,10 +53,7 @@ export function AppShell() {
   useEffect(() => {
     let cancelled = false;
     async function loadHeaderState() {
-      const [runsPage, ks] = await Promise.all([
-        apiClient.listRuns(0),
-        apiClient.getKillSwitch(),
-      ]);
+      const [runsPage, ks] = await Promise.all([apiClient.listRuns(0), apiClient.getKillSwitch()]);
       if (cancelled) return;
       const running = runsPage.items.find(
         (run) => run.state === 'RUNNING' || run.state === 'PREPARING' || run.state === 'VERIFYING',
@@ -65,8 +62,19 @@ export function AppShell() {
       setKillSwitch(ks);
     }
     void loadHeaderState();
+
+    function handleKillSwitchEvent(event: Event) {
+      const custom = event as CustomEvent<KillSwitch>;
+      if (custom.detail) {
+        setKillSwitch(custom.detail);
+        void loadHeaderState();
+      }
+    }
+    window.addEventListener('traffic-lab:kill-switch', handleKillSwitchEvent);
+
     return () => {
       cancelled = true;
+      window.removeEventListener('traffic-lab:kill-switch', handleKillSwitchEvent);
     };
   }, []);
 
@@ -118,7 +126,13 @@ export function AppShell() {
       </aside>
 
       {mobileNavOpen && (
-        <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="내비게이션 메뉴" id="mobile-nav-drawer">
+        <div
+          className="fixed inset-0 z-40 md:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="내비게이션 메뉴"
+          id="mobile-nav-drawer"
+        >
           <div
             className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs"
             onClick={() => setMobileNavOpen(false)}
@@ -229,8 +243,7 @@ export function AppShell() {
             >
               {killSwitch.engaged ? (
                 <>
-                  <ShieldAlert className="h-3.5 w-3.5" />
-                  킬 스위치 활성화
+                  <ShieldAlert className="h-3.5 w-3.5" />킬 스위치 활성화
                 </>
               ) : (
                 <>
@@ -253,14 +266,6 @@ export function AppShell() {
                 <Moon className="h-4 w-4 text-indigo-400" />
               )}
             </button>
-
-            <Link
-              to="/login"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              로그인
-            </Link>
           </div>
         </header>
 

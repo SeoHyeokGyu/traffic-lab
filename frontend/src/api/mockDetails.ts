@@ -1,10 +1,4 @@
-import type {
-  MetricSample,
-  Phase,
-  RunDetail,
-  RunSummary,
-  components,
-} from './contract';
+import type { components, MetricSample, Phase, RunDetail, RunSummary } from './contract';
 import { getMockRunById, getMockScenarioDetail } from './mock';
 
 type VerifyResult = components['schemas']['VerifyResult'];
@@ -465,10 +459,9 @@ export function getMockRunMetrics(runId: string): MetricSample[] {
       Math.max(
         0,
         Number(
-          (
-            baseContentionRate * rampFactor +
-            deterministicUnit(seed + 47, second) * 0.002
-          ).toFixed(4),
+          (baseContentionRate * rampFactor + deterministicUnit(seed + 47, second) * 0.002).toFixed(
+            4,
+          ),
         ),
       ),
     );
@@ -484,7 +477,10 @@ export function getMockRunMetrics(runId: string): MetricSample[] {
     const successTps = Math.round(tps * successRate * 10) / 10;
 
     const latencyJitter = 0.9 + deterministicUnit(seed + 71, second) * 0.25;
-    const p50 = Math.max(1, Math.round(baseP50 * (0.6 + 0.4 * rampFactor) * latencyJitter * faultLatencyFactor));
+    const p50 = Math.max(
+      1,
+      Math.round(baseP50 * (0.6 + 0.4 * rampFactor) * latencyJitter * faultLatencyFactor),
+    );
     const p95 = Math.max(
       p50 + 2,
       Math.round(baseP95 * (0.6 + 0.4 * rampFactor) * latencyJitter * faultLatencyFactor),
@@ -497,11 +493,21 @@ export function getMockRunMetrics(runId: string): MetricSample[] {
     const activeVirtualUsers = Math.round(targetUsers * rampFactor);
     const dbActiveConnections = Math.min(
       50,
-      Math.max(2, Math.round((strategyId === 'kafka-buffered' ? 14 : 34) * rampFactor * (faultActive ? 1.35 : 1))),
+      Math.max(
+        2,
+        Math.round(
+          (strategyId === 'kafka-buffered' ? 14 : 34) * rampFactor * (faultActive ? 1.35 : 1),
+        ),
+      ),
     );
     const targetCpu = Math.min(
       0.98,
-      Number(((0.25 + 0.48 * rampFactor + deterministicUnit(seed + 89, second) * 0.08) * (faultActive ? 1.15 : 1)).toFixed(3)),
+      Number(
+        (
+          (0.25 + 0.48 * rampFactor + deterministicUnit(seed + 89, second) * 0.08) *
+          (faultActive ? 1.15 : 1)
+        ).toFixed(3),
+      ),
     );
 
     const scenarioMetrics: Record<string, number | null> =
@@ -509,7 +515,11 @@ export function getMockRunMetrics(runId: string): MetricSample[] {
         ? {
             kafkaLag:
               strategyId === 'kafka-buffered'
-                ? Math.round((faultActive ? 420 : 65) * rampFactor * (0.8 + deterministicUnit(seed + 101, second) * 0.4))
+                ? Math.round(
+                    (faultActive ? 420 : 65) *
+                      rampFactor *
+                      (0.8 + deterministicUnit(seed + 101, second) * 0.4),
+                  )
                 : 0,
             batchProgress: second >= 55 ? Math.min(100, (second - 54) * 20) : 0,
           }
