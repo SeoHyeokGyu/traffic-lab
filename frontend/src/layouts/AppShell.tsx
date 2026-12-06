@@ -3,7 +3,6 @@ import {
   GitCompare,
   History,
   LayoutDashboard,
-  LogIn,
   Menu,
   Moon,
   ShieldAlert,
@@ -63,8 +62,19 @@ export function AppShell() {
       setKillSwitch(ks);
     }
     void loadHeaderState();
+
+    function handleKillSwitchEvent(event: Event) {
+      const custom = event as CustomEvent<KillSwitch>;
+      if (custom.detail) {
+        setKillSwitch(custom.detail);
+        void loadHeaderState();
+      }
+    }
+    window.addEventListener('traffic-lab:kill-switch', handleKillSwitchEvent);
+
     return () => {
       cancelled = true;
+      window.removeEventListener('traffic-lab:kill-switch', handleKillSwitchEvent);
     };
   }, []);
 
@@ -256,14 +266,6 @@ export function AppShell() {
                 <Moon className="h-4 w-4 text-indigo-400" />
               )}
             </button>
-
-            <Link
-              to="/login"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white"
-            >
-              <LogIn className="h-3.5 w-3.5" />
-              로그인
-            </Link>
           </div>
         </header>
 
