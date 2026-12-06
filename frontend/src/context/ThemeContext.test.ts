@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  THEME_STORAGE_KEY,
-  applyThemeToDocument,
-  resolveInitialTheme,
-} from './ThemeContext';
+import { applyThemeToDocument, resolveInitialTheme, THEME_STORAGE_KEY } from './ThemeContext';
 
 const originalWindow = globalThis.window;
 const originalDocument = globalThis.document;

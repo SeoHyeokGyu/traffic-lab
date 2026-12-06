@@ -1,0 +1,37 @@
+#!/usr/bin/env sh
+set -eu
+
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+# 비대화형 셸(IDE/GUI 커밋 등)에서 nvm의 node가 PATH에 없는 경우 자동 탐색
+if ! command -v node >/dev/null 2>&1 && [ -d "$HOME/.nvm/versions/node" ]; then
+  NVM_LATEST=$(ls -1 "$HOME/.nvm/versions/node" | sort -V | tail -n 1 || true)
+  if [ -n "$NVM_LATEST" ] && [ -d "$HOME/.nvm/versions/node/$NVM_LATEST/bin" ]; then
+    export PATH="$HOME/.nvm/versions/node/$NVM_LATEST/bin:$PATH"
+  fi
+fi
+
+# frontend/ 아래 스테이징된 파일 중 Biome 대상만 추출 (생성 파일·typegen 제외)
+STAGED_FILES=$(git diff --cached --name-only --diff-filter=ACMR -- 'frontend/' \
+  | grep -E '\.(js|jsx|ts|tsx|mjs|cjs|json|jsonc|css|html)$' \
+  | grep -v '^frontend/src/api/contract\.gen\.ts$' \
+  | grep -v '^frontend/tools/typegen/' \
+  | sed 's|^frontend/||' || true)
+
+if [ -z "$STAGED_FILES" ]; then
+  exit 0
+fi
+
+if ! command -v pnpm >/dev/null 2>&1; then
+  echo "[pre-commit] pnpm을 찾을 수 없어 frontend Biome 검사를 건너뜁니다." >&2
+  exit 0
+fi
+
+echo "[pre-commit] Running Biome check (lint + format) on staged frontend files..."
+# shellcheck disable=SC2086
+pnpm --dir frontend exec biome check --write --no-errors-on-unmatched $STAGED_FILES
+
+# 자동 수정된 파일을 다시 스테이징
+for file in $STAGED_FILES; do
+  git add "frontend/$file"
+done
