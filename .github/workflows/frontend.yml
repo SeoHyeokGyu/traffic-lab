@@ -34,25 +34,28 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
       - uses: actions/setup-node@v7
         with:
           node-version-file: frontend/.nvmrc
-          cache: npm
+          cache: pnpm
           cache-dependency-path: |
-            frontend/package-lock.json
-            frontend/tools/typegen/package-lock.json
-      - run: npm ci
-      - run: npm run typegen:install
-      - run: npm run gen:api
+            frontend/pnpm-lock.yaml
+            frontend/tools/typegen/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typegen:install
+      - run: pnpm run gen:api
       - name: Generated types match contract.yaml
         run: |
           if [ -n "$(git status --porcelain -- src/api)" ]; then
             git status --porcelain -- src/api
             git diff -- src/api
-            echo "::error::src/api/contract.gen.ts is stale. Run 'npm run gen:api' in frontend/ and commit the result."
+            echo "::error::src/api/contract.gen.ts is stale. Run 'pnpm run gen:api' in frontend/ and commit the result."
             exit 1
           fi
-      - run: npm run build
+      - run: pnpm run build
 
   deploy:
     needs: build

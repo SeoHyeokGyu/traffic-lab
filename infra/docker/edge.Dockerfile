@@ -3,11 +3,14 @@
 # Node 버전은 frontend/.nvmrc 와 맞춘다. 두 베이스 이미지 모두 멀티 아키텍처(amd64, arm64)다.
 
 FROM node:26-alpine AS build
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+RUN npm install -g pnpm@12.26.0
 WORKDIR /src
-COPY frontend/package.json frontend/package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm npm ci
+COPY frontend/package.json frontend/pnpm-lock.yaml ./
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --store-dir /pnpm/store
 COPY frontend ./
-RUN npm run build
+RUN pnpm run build
 
 FROM nginx:1.30-alpine
 COPY infra/edge/nginx.conf /etc/nginx/conf.d/default.conf

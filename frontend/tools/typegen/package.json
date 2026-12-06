@@ -2,6 +2,7 @@
   "name": "traffic-lab-typegen",
   "private": true,
   "description": "openapi-typescript needs the TypeScript 5 compiler API; the app uses TypeScript 7, which has none. Kept apart so the two never meet in one node_modules.",
+  "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": "^26"
   },
