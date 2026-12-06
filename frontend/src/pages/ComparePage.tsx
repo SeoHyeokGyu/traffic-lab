@@ -11,6 +11,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { apiClient } from '../api/client';
 import type { RunDetail, RunSummary, ScenarioSummary } from '../api/contract';
+import { getMockRunMetrics } from '../api/mockDetails';
+import { CompareMetricsChart } from '../components/CompareMetricsChart';
 import { RunStateBadge } from '../components/RunStateBadge';
 
 type ComparableRun = RunSummary &
@@ -289,6 +291,16 @@ export function ComparePage() {
   );
 
   const conditionDiffs = useMemo(() => detectConditionDifferences(runs), [runs]);
+
+  const compareSeries = useMemo(
+    () =>
+      runs.map((run, idx) => ({
+        runId: run.runId,
+        label: `#${idx + 1} ${run.strategy.strategyId}`,
+        samples: getMockRunMetrics(run.runId),
+      })),
+    [runs],
+  );
 
   async function handleCopyUrl() {
     try {
@@ -611,6 +623,8 @@ export function ComparePage() {
               </table>
             </div>
           </section>
+
+          <CompareMetricsChart series={compareSeries} />
         </>
       )}
     </div>
