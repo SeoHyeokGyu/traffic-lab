@@ -1,0 +1,55 @@
+# 시나리오 대상 서비스 (기능 명세 §7.1). 붙이는 방법은 docs/design/target-services.md.
+# 앵커는 include 한 파일끼리 공유되지 않아 이 파일에서 따로 정한다. 모양은 compose.platform.yaml 의 플랫폼 서비스와 같다.
+# 호스트 포트를 열지 않는다. 부하는 gateway(/ticketing/** 등)로, 시나리오 계약(/internal/**)은 experiment-service 가 직접 부른다.
+# 지금은 profile 없이 항상 띄운다. 시나리오별 profile 로 나누는 것은 대상 서비스 기동 방식(§9 #11)을 정할 때 한다.
+
+x-target-build: &target-build
+  context: ..
+  dockerfile: infra/docker/spring-service.Dockerfile
+  labels:
+    lab.traffic.commit: ${IMAGE_TAG:-dev}
+
+x-target-service: &target-service
+  restart: on-failure
+  # 추측이다. M2 기준 측정에서 다시 정한다(결정 019: 상한 합계가 서버 여유 안에 들어야 한다).
+  mem_limit: 512m
+  cpus: 0.5
+  depends_on:
+    discovery-server:
+      condition: service_healthy
+    config-server:
+      condition: service_healthy
+    target-db:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://localhost:9090/actuator/health"]
+    interval: 10s
+    timeout: 5s
+    retries: 12
+    start_period: 60s
+
+services:
+  # 5.1 좌석 지정 티켓 예매. target-db 계정 ticketing (스키마 ticketing).
+  ticketing-service:
+    <<: *target-service
+    build:
+      <<: *target-build
+      args:
+        MODULE: scenarios/ticketing/services/ticketing-service
+    image: traffic-lab/ticketing-service:${IMAGE_TAG:-dev}
+    environment:
+      TICKETING_DB_PASSWORD: ${TICKETING_DB_PASSWORD:?infra/.env 에 TICKETING_DB_PASSWORD 를 넣는다}
+
+  # 5.2 · 5.3 도 같은 모양으로 붙인다. 계정 비밀번호는 target-db 가 이미 받는 값을 그대로 넘긴다.
+  # subscription-service:
+  #   <<: *target-service
+  #   build:
+  #     <<: *target-build
+  #     args:
+  #       MODULE: scenarios/subscription/services/subscription-service
+  #   image: traffic-lab/subscription-service:${IMAGE_TAG:-dev}
+  #   environment:
+  #     SUBSCRIPTION_DB_PASSWORD: ${SUBSCRIPTION_DB_PASSWORD:?infra/.env 에 SUBSCRIPTION_DB_PASSWORD 를 넣는다}
+  #   (kafka 가 필요하면 depends_on 에 kafka 를 더한다. depends_on 을 다시 쓰면 앵커의 값을 덮으므로 셋을 모두 적는다)
+  # delivery-service:
+  #   ...같은 모양, 계정 delivery, DELIVERY_DB_PASSWORD
