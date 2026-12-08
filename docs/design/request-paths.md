@@ -39,9 +39,9 @@
 
 - 브라우저의 모든 요청이 들어오는 곳이며, 서버에서 유일하게 공개하는 포트다. 공개 전까지는 앞단의 Caddy와 로그인 프록시(VoidAuth)가 팀원만 들여보낸다([결정 기록 012](../deliverables/decisions/012-edge-domain-nginx.md)).
 - 경로만 보고 정적 파일(2)이나 플랫폼 API(3)로 넘긴다. 비즈니스 로직은 두지 않는다.
-- TLS는 공유 서버에서는 앞단 Caddy가 끝내고 인증서도 Caddy가 받는다. 전용 서버로 옮긴 뒤에는 `edge`가 끝낸다. 안쪽은 서버 내부 네트워크라 평문 HTTP로 둔다. 패스키 로그인(결정 011)은 HTTPS가 있어야 동작한다.
+- TLS는 공유 서버에서는 앞단 Caddy가 끝내고 인증서도 Caddy가 받는다. 전용 서버로 옮기면 `edge`가 끝낸다(결정 019에 따라 옮길 계획은 없다). 안쪽은 서버 내부 네트워크라 평문 HTTP로 둔다. 패스키 로그인(결정 011)은 HTTPS가 있어야 동작한다.
 - `/` 정적 파일과 `/api/**` 외에는 넘기지 않는다. 이 길로는 부하용 Gateway, Eureka, Config에 닿지 않는다.
-- 프록시는 nginx, 도메인은 sslip.io의 `<서브도메인>`으로 시작한다. certbot(Let's Encrypt)은 전용 서버로 옮긴 뒤에 붙인다([결정 기록 012](../deliverables/decisions/012-edge-domain-nginx.md)).
+- 프록시는 nginx, 도메인은 sslip.io의 `<서브도메인>`으로 시작한다. certbot(Let's Encrypt)은 전용 서버로 옮기면 붙인다(결정 019에 따라 옮길 계획은 없다. [결정 기록 012](../deliverables/decisions/012-edge-domain-nginx.md)).
 
 ## 2. `edge` → 프런트엔드 정적 파일
 
