@@ -1,0 +1,17 @@
+# 5.1 대상 서비스. 비밀번호는 여기 두지 않고 컨테이너 환경 변수 TICKETING_DB_PASSWORD 로 받는다(compose.scenarios.yaml).
+spring:
+  datasource:
+    # 계정 ticketing 은 스키마 ticketing 만 쓴다(결정 004). search_path 도 계정에 걸려 있다.
+    url: jdbc:postgresql://target-db:5432/target?currentSchema=ticketing
+    username: ticketing
+    password: ${TICKETING_DB_PASSWORD}
+  flyway:
+    # 스키마는 target-db 초기화 스크립트가 만들어 ticketing 에게 준다. Flyway 는 그 안에 테이블만 만든다.
+    schemas: ticketing
+    default-schema: ticketing
+    create-schemas: false
+  data:
+    redis:
+      # 대기열 · 분산 락 전략용. Redis 클라이언트는 그 전략을 넣을 때 붙인다.
+      host: redis
+      port: 6379
