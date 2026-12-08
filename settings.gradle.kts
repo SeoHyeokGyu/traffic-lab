@@ -9,4 +9,5 @@ include(
     "platform:scenario-contract",
     "scenarios:sample:load",
     "scenarios:sample:services:sample-service",
+    "scenarios:ticketing:services:ticketing-service",
 )

@@ -1,3 +1,4 @@
+# 부하 경로 라우트. 대상 서비스의 시나리오 계약(/internal/**)은 어느 라우트로도 넘기지 않는다(InternalPathBlockingFilter).
 spring:
   cloud:
     gateway:
@@ -11,5 +12,11 @@ spring:
               uri: lb://sample-service
               predicates:
                 - Path=/sample/**
+              filters:
+                - StripPrefix=1
+            - id: ticketing
+              uri: lb://ticketing-service
+              predicates:
+                - Path=/ticketing/**
               filters:
                 - StripPrefix=1
