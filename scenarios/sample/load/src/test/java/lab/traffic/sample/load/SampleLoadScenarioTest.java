@@ -21,75 +21,78 @@ import org.junit.jupiter.api.Test;
 
 class SampleLoadScenarioTest {
 
-    @Test
-    void serviceLoaderFindsSampleScenarioAndExecutesGetHello() throws InterruptedException {
-        var scenarios = ServiceLoader.load(LoadScenario.class).stream()
-                .map(ServiceLoader.Provider::get)
-                .filter(s -> "sample".equals(s.scenarioId()))
-                .toList();
+  @Test
+  void serviceLoaderFindsSampleScenarioAndExecutesGetHello() throws InterruptedException {
+    var scenarios =
+        ServiceLoader.load(LoadScenario.class).stream()
+            .map(ServiceLoader.Provider::get)
+            .filter(s -> "sample".equals(s.scenarioId()))
+            .toList();
 
-        assertEquals(1, scenarios.size());
+    assertEquals(1, scenarios.size());
 
-        List<LoadRequest> captured = new ArrayList<>();
-        List<Outcome> outcomes = new ArrayList<>();
-        MeasuredHttpClient stubClient = (LoadRequest request, ResponseClassifier classifier) -> {
-            captured.add(request);
-            LoadResponse response = LoadResponse.of(200, Map.of(), "{\"greeting\":\"hi\"}");
-            outcomes.add(classifier.classify(response));
-            return response;
+    List<LoadRequest> captured = new ArrayList<>();
+    List<Outcome> outcomes = new ArrayList<>();
+    MeasuredHttpClient stubClient =
+        (LoadRequest request, ResponseClassifier classifier) -> {
+          captured.add(request);
+          LoadResponse response = LoadResponse.of(200, Map.of(), "{\"greeting\":\"hi\"}");
+          outcomes.add(classifier.classify(response));
+          return response;
         };
 
-        ScenarioRunContext context = new ScenarioRunContext() {
-            private final UUID runId = UUID.randomUUID();
+    ScenarioRunContext context =
+        new ScenarioRunContext() {
+          private final UUID runId = UUID.randomUUID();
 
-            @Override
-            public UUID runId() {
-                return runId;
-            }
+          @Override
+          public UUID runId() {
+            return runId;
+          }
 
-            @Override
-            public String scenarioId() {
-                return "sample";
-            }
+          @Override
+          public String scenarioId() {
+            return "sample";
+          }
 
-            @Override
-            public String axisId() {
-                return "greeting";
-            }
+          @Override
+          public String axisId() {
+            return "greeting";
+          }
 
-            @Override
-            public String strategyId() {
-                return "hello";
-            }
+          @Override
+          public String strategyId() {
+            return "hello";
+          }
 
-            @Override
-            public Map<String, Object> settings() {
-                return Map.of();
-            }
+          @Override
+          public Map<String, Object> settings() {
+            return Map.of();
+          }
 
-            @Override
-            public MeasuredHttpClient http() {
-                return stubClient;
-            }
+          @Override
+          public MeasuredHttpClient http() {
+            return stubClient;
+          }
 
-            @Override
-            public void recordMetric(String metricId, double value) {}
+          @Override
+          public void recordMetric(String metricId, double value) {}
 
-            @Override
-            public void recordEvent(String eventId, Map<String, String> attributes) {}
+          @Override
+          public void recordEvent(String eventId, Map<String, String> attributes) {}
 
-            @Override
-            public boolean isStopRequested() {
-                return false;
-            }
+          @Override
+          public boolean isStopRequested() {
+            return false;
+          }
         };
 
-        scenarios.getFirst().executeVirtualUser(context, 1L);
+    scenarios.getFirst().executeVirtualUser(context, 1L);
 
-        assertEquals(1, captured.size());
-        assertEquals(HttpMethod.GET, captured.getFirst().method());
-        assertEquals("/sample/hello", captured.getFirst().path());
-        assertEquals(RequestKind.PRIMARY, captured.getFirst().kind());
-        assertTrue(outcomes.contains(Outcome.SUCCESS));
-    }
+    assertEquals(1, captured.size());
+    assertEquals(HttpMethod.GET, captured.getFirst().method());
+    assertEquals("/sample/hello", captured.getFirst().path());
+    assertEquals(RequestKind.PRIMARY, captured.getFirst().kind());
+    assertTrue(outcomes.contains(Outcome.SUCCESS));
+  }
 }
