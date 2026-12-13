@@ -1,1 +1,19 @@
-// 공통 설정은 buildSrc 의 traffic-lab.spring-service 플러그인에 있다. 각 모듈이 직접 적용한다.
+// 공통 서비스 설정은 buildSrc 의 traffic-lab.spring-service 플러그인에 있다. 각 모듈이 직접 적용한다.
+plugins {
+    alias(libs.plugins.spotless)
+}
+
+repositories {
+    mavenCentral()
+}
+
+spotless {
+    java {
+        target("platform/*/src/**/*.java", "scenarios/**/src/**/*.java")
+        targetExclude("**/build/**")
+        googleJavaFormat(libs.versions.google.java.format.get())
+        removeUnusedImports()
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+}
