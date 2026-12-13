@@ -3,17 +3,15 @@ package lab.traffic.subscription.intake;
 import java.util.UUID;
 import lab.traffic.subscription.domain.SubscriptionOrder;
 import lab.traffic.subscription.persistence.SubscriptionRepository;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /** 전략 A: PostgreSQL 직접 저장. */
 @Component
+@RequiredArgsConstructor
 public class DirectDbIntakeStrategy implements IntakeStrategy {
 
   private final SubscriptionRepository subscriptionRepository;
-
-  public DirectDbIntakeStrategy(SubscriptionRepository subscriptionRepository) {
-    this.subscriptionRepository = subscriptionRepository;
-  }
 
   @Override
   public String strategyId() {

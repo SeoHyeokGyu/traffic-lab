@@ -8,26 +8,19 @@ import lab.traffic.contract.model.RunStatus;
 import lab.traffic.contract.model.TaskStatus;
 import lab.traffic.contract.model.ValidationResult;
 import lab.traffic.contract.model.VerifyStatus;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 5.2 공모주 청약 시나리오 계약 어댑터. 요청을 내부 컴포넌트에 위임한다. */
 @RestController
+@RequiredArgsConstructor
 class SubscriptionScenarioController implements ScenarioApi {
 
   private final ScenarioManifest scenarioManifest;
   private final SettingsValidator settingsValidator;
   private final RunLifecycleManager lifecycleManager;
-
-  SubscriptionScenarioController(
-      ScenarioManifest scenarioManifest,
-      SettingsValidator settingsValidator,
-      RunLifecycleManager lifecycleManager) {
-    this.scenarioManifest = scenarioManifest;
-    this.settingsValidator = settingsValidator;
-    this.lifecycleManager = lifecycleManager;
-  }
 
   @Override
   public ResponseEntity<Manifest> getManifest() {

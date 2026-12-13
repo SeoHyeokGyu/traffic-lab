@@ -3,6 +3,7 @@ package lab.traffic.subscription.intake;
 import java.util.UUID;
 import lab.traffic.subscription.domain.SubscriptionOrder;
 import lab.traffic.subscription.persistence.SubscriptionRepository;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
@@ -11,13 +12,10 @@ import org.springframework.stereotype.Component;
  * <p>// TODO: spring-kafka 의존성 추가 후 @KafkaListener 배치 컨슈머로 구현한다.
  */
 @Component
+@RequiredArgsConstructor
 public class KafkaSubscriptionConsumer {
 
   private final SubscriptionRepository subscriptionRepository;
-
-  public KafkaSubscriptionConsumer(SubscriptionRepository subscriptionRepository) {
-    this.subscriptionRepository = subscriptionRepository;
-  }
 
   public void enqueueStub(SubscriptionOrder order) {}
 
