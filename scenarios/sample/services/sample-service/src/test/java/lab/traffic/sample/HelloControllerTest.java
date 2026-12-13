@@ -7,11 +7,11 @@ import org.junit.jupiter.api.Test;
 
 class HelloControllerTest {
 
-    @Test
-    void returnsConfiguredGreetingAndHostname() throws UnknownHostException {
-        var response = new HelloController("hi").hello();
+  @Test
+  void returnsConfiguredGreetingAndHostname() throws UnknownHostException {
+    var response = new HelloController("hi").hello();
 
-        assertThat(response.greeting()).isEqualTo("hi");
-        assertThat(response.instance()).isNotBlank();
-    }
+    assertThat(response.greeting()).isEqualTo("hi");
+    assertThat(response.instance()).isNotBlank();
+  }
 }
