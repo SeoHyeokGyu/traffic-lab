@@ -17,5 +17,11 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-validation")
 }
 
-// TODO: platform/scenario-contract/src/main/openapi/examples/subscription-manifest.json 추가 시
-// ticketing-service 처럼 processResources 에서 scenario/manifest.json 으로 복사한다.
+// manifest 원본은 계약 모듈의 예시 하나다. 손으로 복사하지 않고 빌드할 때 클래스패스에 넣는다.
+// 계약 모듈의 ExampleManifestTest 가 이 파일이 스키마에 맞는지 본다.
+tasks.processResources {
+    from(rootProject.file("platform/scenario-contract/src/main/openapi/examples/subscription-manifest.json")) {
+        into("scenario")
+        rename { "manifest.json" }
+    }
+}
