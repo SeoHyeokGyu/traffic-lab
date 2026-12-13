@@ -3,6 +3,7 @@ package lab.traffic.subscription.persistence;
 import java.util.List;
 import java.util.UUID;
 import lab.traffic.subscription.domain.SubscriptionOrder;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -13,13 +14,10 @@ import org.springframework.stereotype.Repository;
  * JdbcClient 로 직접 제어한다(결정 016).
  */
 @Repository
+@RequiredArgsConstructor
 public class SubscriptionRepository {
 
   private final JdbcClient jdbcClient;
-
-  public SubscriptionRepository(JdbcClient jdbcClient) {
-    this.jdbcClient = jdbcClient;
-  }
 
   // TODO: JPA Repository 또는 단건 INSERT 로 구현한다.
   public void save(SubscriptionOrder order) {}

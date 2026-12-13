@@ -2,17 +2,15 @@ package lab.traffic.subscription.intake;
 
 import java.util.UUID;
 import lab.traffic.subscription.domain.SubscriptionOrder;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /** 전략 B: Kafka 발행 확인 후 응답, 컨슈머가 비동기 배치 저장. */
 @Component
+@RequiredArgsConstructor
 public class KafkaIntakeStrategy implements IntakeStrategy {
 
   private final KafkaSubscriptionConsumer consumer;
-
-  public KafkaIntakeStrategy(KafkaSubscriptionConsumer consumer) {
-    this.consumer = consumer;
-  }
 
   @Override
   public String strategyId() {
