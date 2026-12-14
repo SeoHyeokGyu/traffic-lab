@@ -1,4 +1,5 @@
-# A 담당: discovery-server, config-server, gateway, experiment-service, edge, sample-service
+# A 담당: discovery-server, config-server, gateway, experiment-service, edge, sample-service, 네트워크 load · control
+# load-runner 서비스 정의도 여기 둔다(모듈과 이미지는 B 담당). load · control 을 쓰는 서비스를 한 파일에 모은다.
 # 호스트 포트는 127.0.0.1 에만 바인딩한다. 서버에서 포트가 겹치면 infra/.env 로 바꾼다(예: CONFIG_HOST_PORT=18888). 관리 포트 9090 은 어디에도 게시하지 않는다.
 # 이미지 태그는 배포 스크립트가 커밋 해시로 정한다(IMAGE_TAG). 손으로 띄우면 dev 다.
 # 자원 상한(512m, 0.5 CPU)은 추측이며 M2 기준 측정에서 다시 정한다.
@@ -58,6 +59,12 @@ services:
     image: traffic-lab/gateway:${IMAGE_TAG:-dev}
     ports:
       - "127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"
+    # 부하용 Gateway 는 이 gateway 다(결정 018). Eureka 로 대상 서비스를 찾으므로 기본 네트워크에도 붙는다.
+    # 기본 네트워크를 먼저 붙여(priority) Eureka 에 기본 네트워크 IP 가 등록되게 한다. 그래야 Prometheus 가 수집한다.
+    networks:
+      default:
+        priority: 100
+      load:
     depends_on:
       discovery-server:
         condition: service_healthy
@@ -93,7 +100,47 @@ services:
       args:
         MODULE: platform/experiment-service
     image: traffic-lab/experiment-service:${IMAGE_TAG:-dev}
+    networks:
+      default:
+        priority: 100
+      control:
     healthcheck: *healthcheck
+
+  # 부하 생성기 (결정 017 · 018). 모듈 platform/load-runner 는 B 가 만든다. 그 전에는 profile 로 꺼 둔다.
+  # deploy.sh 는 config --services 로 빌드할 서비스를 고르고, 이 profile 은 서버 COMPOSE_PROFILES 에 없으므로 빌드하지 않는다.
+  # 모듈이 생기면 서버 infra/.env 의 COMPOSE_PROFILES 에 load-runner 를 더한다.
+  # load · control 에만 붙는다. 기본 네트워크, Eureka, Config, 호스트 포트를 쓰지 않는다. Prometheus 도 수집하지 않는다.
+  load-runner:
+    build:
+      context: ..
+      dockerfile: infra/docker/spring-service.Dockerfile
+      labels:
+        lab.traffic.commit: ${IMAGE_TAG:-dev}
+      args:
+        MODULE: platform/load-runner
+    image: traffic-lab/load-runner:${IMAGE_TAG:-dev}
+    profiles: ["load-runner"]
+    restart: on-failure
+    # 추측이다. M2 기준 측정에서 다시 정한다. 생성기 포화(CPU 80%)는 이 상한을 기준으로 본다(결정 018).
+    # NOTE: 결정 019 의 cpuset 코어 고정은 기준 측정에서 시험한다. 지금은 고정하지 않는다.
+    mem_limit: 768m
+    cpus: 1.0
+    # 환경 변수 이름은 제안이다. B 가 load-runner 를 만들 때 확정한다.
+    #   LOAD_TARGET_BASE_URL   부하 대상. 부하용 Gateway 뿐이다.
+    #   CONTROL_PORT           experiment-service 가 제어 API(시작 · 일시 정지 · 중단)를 부르는 포트
+    #   EXPERIMENT_SERVICE_URL 1초 집계(자기 CPU 포함)를 보낼 곳
+    environment:
+      LOAD_TARGET_BASE_URL: http://gateway:8080
+      CONTROL_PORT: "8080"
+      EXPERIMENT_SERVICE_URL: http://experiment-service:8080
+    networks:
+      - load
+      - control
+    depends_on:
+      gateway:
+        condition: service_healthy
+      experiment-service:
+        condition: service_healthy
 
   # 서버에서 유일하게 공개되는 진입점 (결정 기록 003). 공유 서버에서는 compose.server.yaml 로 기존 Caddy 뒤에 붙는다.
   # 프런트엔드 빌드 결과와 nginx 설정을 이미지에 넣는다. 둘 중 하나가 바뀌면 이미지를 다시 빌드한다.
@@ -117,3 +164,12 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
+
+# 결정 018. 둘 다 internal 이라 밖(인터넷)으로 나가지 못한다.
+#   load: load-runner 와 부하용 gateway 만
+#   control: load-runner 와 experiment-service 만
+networks:
+  load:
+    internal: true
+  control:
+    internal: true
