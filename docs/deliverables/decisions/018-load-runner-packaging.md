@@ -30,7 +30,7 @@
 - `load-runner`는 대상 서비스와 따로 자기 컨테이너를 쓰고 CPU · 메모리 상한을 고정한다. 부하 생성기 포화 확인(CPU 80%)은 이 상한을 기준으로 한다.
 - Docker 네트워크 `load`와 `control`을 따로 둔다. `load`에는 `load-runner`와 부하용 `gateway`만, `control`에는 `experiment-service`와 `load-runner`만 넣는다.
 - `load-runner`는 `load`와 `control`에만 붙고 기본 네트워크에는 붙지 않는다. 그래서 플랫폼 DB, 대상 DB, Redis, Kafka, Toxiproxy, Eureka, Config, 대상 서비스(부하용 Gateway를 거치지 않는 직접 호출)에는 닿지 않는다. 마일스톤 M3 A의 "부하 생성기는 `load` 네트워크의 부하용 Gateway(`gateway:8080`)만 호출할 수 있고, 다른 컨테이너에는 닿지 않음"을 이렇게 만족한다.
-- 기본 네트워크에 없으므로 `load-runner`는 Config Server와 Eureka를 쓰지 않는다. 설정은 환경 변수로 받고 Eureka에 등록하지 않는다. Prometheus도 `load-runner`를 수집하지 않는다. 자기 지표(CPU 등, 생成기 포화 판단용)는 1초 집계에 실어 `control`로 `experiment-service`에 보낸다.
+- 기본 네트워크에 없으므로 `load-runner`는 Config Server와 Eureka를 쓰지 않는다. 설정은 환경 변수로 받고(이름은 아래 확정 목록) Eureka에 등록하지 않는다. Prometheus도 `load-runner`를 수집하지 않는다. 자기 지표(CPU 등, 생성기 포화 판단용)는 1초 집계에 실어 `control`로 `experiment-service`에 보낸다.
 - 부하용 `gateway`는 `load`와 기본 네트워크에 모두 붙는다(Eureka로 대상 서비스를 찾아야 한다). 그래서 `gateway`의 관리 포트 9090도 `load`에서 닿는다. 이 포트는 health, info, prometheus만 내보내므로 받아들인다.
 - 부하 대상은 Gateway뿐이다. Docker DNS의 `gateway:8080`으로 부르고 Eureka로 찾지 않는다.
 - `experiment-service` → `load-runner` 제어는 `control` 네트워크로 간다.
@@ -58,7 +58,8 @@
 - 부하용 Gateway는 따로 띄우지 않고 기존 `gateway`를 `load`에도 붙인다. 따로 띄워도 Eureka 때문에 기본 네트워크에 붙어 관리 포트 9090이 `load`에서 닿는 것은 같고, 메모리만 더 든다(결정 019).
 - `load`와 `control`은 `internal` 네트워크다. 밖(인터넷)으로 나가지 못한다.
 - `gateway`는 IP 두 개를 가진다. Eureka에 `load` 쪽 IP가 등록되면 Prometheus가 수집하지 못하므로 기본 네트워크를 먼저 붙인다(`priority`).
-- `load-runner` 서비스는 모듈이 생길 때까지 profile `load-runner`로 꺼 둔다. 환경 변수 이름은 B가 확정한다.
+- `load-runner` 서비스는 모듈이 생길 때까지 profile `load-runner`로 꺼 둔다. 환경 변수 이름은 아래처럼 확정했고, `load-runner`는 이 이름으로 설정을 읽는다.
+- 환경 변수: `LOAD_TARGET_BASE_URL`(부하 대상, `http://gateway:8080`), `CONTROL_PORT`(`experiment-service`가 제어 API를 부르는 포트), `EXPERIMENT_SERVICE_URL`(1초 집계를 보낼 곳).
 
 ## 다시 볼 조건
 
