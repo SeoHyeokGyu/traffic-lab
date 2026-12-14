@@ -125,7 +125,7 @@ services:
     # NOTE: 결정 019 의 cpuset 코어 고정은 기준 측정에서 시험한다. 지금은 고정하지 않는다.
     mem_limit: 768m
     cpus: 1.0
-    # 환경 변수 이름은 제안이다. B 가 load-runner 를 만들 때 확정한다.
+    # 환경 변수 이름은 확정이다(결정 018). load-runner 는 이 이름으로 설정을 읽는다.
     #   LOAD_TARGET_BASE_URL   부하 대상. 부하용 Gateway 뿐이다.
     #   CONTROL_PORT           experiment-service 가 제어 API(시작 · 일시 정지 · 중단)를 부르는 포트
     #   EXPERIMENT_SERVICE_URL 1초 집계(자기 CPU 포함)를 보낼 곳
