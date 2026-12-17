@@ -133,7 +133,176 @@ erDiagram
 
 ## 4. 5.3 점심 피크 배달 주문 (담당 C)
 
-작성 전.
+스키마 `delivery`. 사람 테이블은 두지 않는다. 가상 사용자 ID(예: `u-31`)를 그대로 쓴다.
+테이블 이름은 `orders`로 쓴다. `order`는 SQL 예약어다(결정 004 변경 기록과 같은 이유).
+
+DB 접근은 `JdbcClient`로 한다(결정 016). 결제 결과에 따라 주문 상태를 바꾸는 조건부 갱신과, 검증에 쓰는 집계 SQL이 결과를 좌우하므로 실행되는 SQL이 코드에 그대로 보여야 한다. 마이그레이션은 `delivery-service` 모듈의 Flyway SQL 파일로 둔다.
+
+```mermaid
+erDiagram
+    store ||--o{ orders : "주문"
+    orders ||--o{ mock_payment : "승인 (external-mock, 메모리)"
+    store {
+        uuid run_id PK
+        text store_id PK
+        text name
+        boolean is_open
+    }
+    orders {
+        uuid order_id PK
+        uuid run_id
+        text user_id
+        text store_id
+        text status
+        text fail_reason
+        int payment_attempts
+    }
+    mock_payment {
+        uuid payment_id PK
+        uuid run_id
+        uuid order_id
+        text idempotency_key
+        text status
+    }
+```
+
+### 4.1 `store`
+
+`prepare`가 가게 수만큼 만든다. 가게 조회 API(`GET /delivery/stores/{storeId}`)가 PK로 한 행을 읽는다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| `run_id` | uuid | PK 1 |
+| `store_id` | text | PK 2. `s-001` 형식 |
+| `name` | text | |
+| `category` | text | 화면 · 응답용. 검증에 쓰지 않는다 |
+| `is_open` | boolean | 1차는 모두 `true` |
+| `min_order_amount` | int | 원 |
+| `delivery_fee` | int | 원 |
+| `updated_at` | timestamptz | |
+
+- 가게 수 기본값은 100(초안)이다. 가상 사용자는 주문과 가게 조회 모두 가게를 고르게 고른다. 5.3은 가게 경합을 보는 시나리오가 아니다.
+- 가게 조회는 일부러 DB를 읽는다. 주문과 같은 커넥션 풀을 써야 결제 장애가 가게 조회로 번지는지 볼 수 있다([§5.3 빈칸 점검](features-5.3-gaps.md) #8).
+
+### 4.2 `orders`
+
+주문 요청 한 번에 한 행. 상태가 바뀌어도 행을 지우지 않는다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| `order_id` | uuid | PK. 결제 API에 보내는 멱등키로도 쓴다 |
+| `run_id` | uuid | |
+| `user_id` | text | |
+| `store_id` | text | |
+| `amount` | int | 원 |
+| `status` | text | `PENDING`, `PAYMENT_UNKNOWN`, `COMPLETED`, `FAILED` (아래 표) |
+| `fail_reason` | text null | `PAYMENT_ERROR`, `PAYMENT_TIMEOUT`, `CONNECTION_FAILED`, `CIRCUIT_OPEN`, `BULKHEAD_FULL`, `LATE_APPROVAL_CANCELLED` |
+| `payment_attempts` | int | 결제 API를 부른 횟수. 서킷이 열려 부르지 않았으면 0 |
+| `payment_id` | uuid null | 승인됐을 때 모의 결제 API가 돌려준 ID |
+| `created_at` | timestamptz | 주문 요청을 받은 시각 |
+| `payment_finished_at` | timestamptz null | 마지막 결제 호출이 끝난(응답 · 타임아웃 · 연결 실패) 시각 |
+| `completed_at` | timestamptz null | |
+| `failed_at` | timestamptz null | |
+| `reconcile_attempts` | int | 확인 작업이 결제 API에 다시 물어본 횟수 |
+| `reconciled_at` | timestamptz null | 확인 작업이 상태를 확정한 시각 |
+
+인덱스: `(run_id, status)` (검증 · 상태별 건수), `(run_id, status, payment_finished_at)` (확인 작업).
+
+**주문 상태**
+
+| 상태 | 화면 표기 | 뜻 | 다음 상태 |
+| --- | --- | --- | --- |
+| `PENDING` | 처리 중 | 주문을 저장하고 결제를 부르는 중 | `COMPLETED`, `FAILED`, `PAYMENT_UNKNOWN` |
+| `PAYMENT_UNKNOWN` | 결제 확인 중 | 마지막 결제 호출이 타임아웃이나 응답 도중 연결 끊김으로 끝나 승인 여부를 모름 | `FAILED` (확인 작업만 바꾼다) |
+| `COMPLETED` | 완료 | 결제 승인됨 | - |
+| `FAILED` | 실패 | 승인되지 않았거나, 늦게 도착한 승인을 취소함 | - |
+
+- 결제 API가 503(`PAYMENT_UNAVAILABLE`)이나 연결 거절로 답하면 승인되지 않은 것이 확실하므로 바로 `FAILED`다. 승인 여부를 모를 때만 `PAYMENT_UNKNOWN`으로 둔다.
+- 재시도 전략은 같은 `order_id`를 멱등키로 다시 부른다. 재시도 중 하나가 승인되면 `COMPLETED`다. 마지막 시도 결과를 모를 때만 `PAYMENT_UNKNOWN`이 된다.
+- 주문 요청의 응답은 `PAYMENT_UNKNOWN`이어도 실패(504 `PAYMENT_TIMEOUT`)다. 응답 분류는 §5.3을 따른다.
+- 서킷이 열려 바로 돌려준 주문, 벌크헤드가 받지 않은 주문도 행을 남긴다(`FAILED`, `payment_attempts = 0`). "완료 = 승인"과 상태별 건수에 같이 잡히게 하기 위해서다.
+
+**확인 작업 (늦게 도착한 승인 처리)**
+
+`delivery-service` 안에서 1초마다 돈다.
+
+1. `status = 'PAYMENT_UNKNOWN'`인 주문을 읽는다.
+2. 모의 결제 API의 `POST /payments/{orderId}/void`를 부른다. 결제 API 호출 경로(Toxiproxy)를 그대로 지난다.
+   - 승인 기록이 있으면 취소(`CANCELLED`)하고 "승인됐었음"을 돌려준다 → 주문은 `FAILED`, `fail_reason = 'LATE_APPROVAL_CANCELLED'`.
+   - 승인 기록이 없으면 그 멱등키를 무효(`VOIDED`)로 기록하고 "승인 없음"을 돌려준다 → 주문은 `FAILED`, `fail_reason = 'PAYMENT_TIMEOUT'`. 무효로 기록한 뒤에 같은 멱등키로 늦게 도착한 승인 요청은 409 `PAYMENT_VOIDED`로 거절된다.
+3. 갱신은 `UPDATE ... WHERE order_id = ? AND status = 'PAYMENT_UNKNOWN'` 조건부로 한다.
+4. 호출이 실패하면(장애가 아직 걸려 있음) `reconcile_attempts`만 올리고 다음 주기에 다시 한다.
+
+- "승인 없으면 그냥 실패"로 끝내지 않고 무효 기록을 남기는 이유: 지연 장애에서는 확인한 뒤에 원래 승인 요청이 도착할 수 있다. 무효 기록이 없으면 그 승인이 실패 주문에 남아 검증 `noApprovalOnFailedOrder`가 실패한다.
+- 장애가 걸린 동안은 확인 호출도 실패한다. VERIFYING에 들어갈 때 장애를 모두 해제하고 유예 시간(기본 30초) 안에 확인 작업이 끝나기를 기다린다.
+- 확인 작업의 결제 API 호출은 재시도 증폭 배수에 넣지 않는다. 모의 결제 API가 승인 요청과 무효 요청을 따로 센다.
+
+### 4.3 모의 결제 승인 기록 (`external-mock`)
+
+`external-mock`이 갖는 기록이다. DB가 아니라 `external-mock` 메모리에 `runId`별로 둔다.
+
+| 필드 | 타입 | 설명 |
+| --- | --- | --- |
+| `payment_id` | uuid | 승인 한 번에 하나 |
+| `run_id` | uuid | |
+| `order_id` | uuid | 요청 본문의 주문 ID. 주문 ID별 승인 횟수는 이것으로 묶는다 |
+| `idempotency_key` | text | `Idempotency-Key` 헤더. `run_id` 안에서 유일 |
+| `amount` | int | |
+| `status` | text | `APPROVED`, `CANCELLED`, `VOIDED` |
+| `approved_at` | timestamptz null | `VOIDED`는 승인된 적이 없으므로 null |
+| `cancelled_at` | timestamptz null | 확인 작업이 취소한 시각 |
+
+- 같은 멱등키의 재요청에는 새 승인을 만들지 않고 처음 결과를 돌려준다. 같은 키가 동시에 두 번 와도 하나만 승인되게 키 단위로 원자적으로 넣는다(`putIfAbsent`).
+- 멱등키와 주문 ID를 따로 받는 이유: 주문 서비스가 재시도마다 다른 키를 보내는 실수를 하면 같은 주문에 승인이 둘 생긴다. 이것을 주문 ID로 묶어 잡는 것이 검증 `noDuplicateApproval`이다.
+- 실패율 장애로 503을 돌려준 요청은 기록을 남기지 않는다.
+- DB에 쓰지 않는 이유: 모의 결제 API가 대상 DB에 쓰면 주문 서비스와 같은 DB 인스턴스에 쓰기가 두 배로 늘어, 측정하려는 주문 서비스의 DB 지표에 섞인다. 5.1이 대기열 기록을 DB에 쓰지 않은 것과 같은 이유다. 실험 하나의 기록은 주문 수만큼(수천 ~ 수만 건)이라 메모리로 충분하다.
+- `external-mock`이 실험 도중 다시 시작되면 기록이 사라진다. 이때 `verify`는 "결제 기록 없음"으로 검증 단계 오류를 돌려주고 실험은 FAILED가 된다.
+
+**`external-mock` API (5.3 내부, 시나리오 계약 아님)**
+
+| 요청 | 경로 | 응답 |
+| --- | --- | --- |
+| 승인 | `POST /payments` (`Idempotency-Key` 헤더, 본문 `orderId`, `amount`) | 201 승인 / 200 같은 키의 기존 결과 / 503 `PAYMENT_UNAVAILABLE` / 409 `PAYMENT_VOIDED` |
+| 취소 또는 무효 | `POST /payments/{idempotencyKey}/void` | 200 `{ "wasApproved": true \| false }` |
+| 검증용 목록 | `GET /internal/runs/{runId}/payments` | 기록 전체 |
+| 정리 | `DELETE /internal/runs/{runId}` | 204 (`reset`, `prepare`가 부른다) |
+| 실패율 설정 | `PUT` / `DELETE /internal/fault` (본문 `runId`, `errorRatePercent`) | 204. `delivery-service`가 계약의 `/internal/scenario/runs/{runId}/faults`를 받으면 이것을 부른다 ([장애 조건 형식](fault-condition-contract.md) §3) |
+
+`/internal/**`은 Toxiproxy를 지나지 않고 `external-mock`을 바로 부른다. 검증과 정리가 장애에 막히면 안 된다.
+
+### 4.4 초기화
+
+- `prepare`: `delivery` 스키마의 모든 행(지금 실험 것이 아닌 것)을 지우고, `external-mock`의 남은 기록을 지운 뒤 가게를 만든다. 실험은 한 번에 하나라 다른 `run_id`의 행은 모두 남은 것이다(§4.7).
+- `reset`: `run_id`로 `orders`, `store`를 지우고 `external-mock`의 `DELETE /internal/runs/{runId}`를 부른다.
+- 확인 작업은 `prepare`가 받은 `run_id`의 주문만 본다.
+
+### 4.5 정합성 검증식과 쓰는 값
+
+모두 VERIFYING 유예 시간이 지난 뒤 센다. 불일치가 있으면 주문 ID 목록을 결과에 남긴다(§5.3).
+
+| 검증식 (§5.3) | 적용 | 쓰는 값 |
+| --- | --- | --- |
+| `noDuplicateApproval` 같은 주문에 결제 승인이 두 번 이상 된 건수 = 0 | 전체 | 모의 결제 기록: `approved_at`이 있는 기록을 `order_id`로 묶어 2건 이상인 주문 수 (뒤에 취소됐어도 센다) |
+| `noPendingOrder` 처리 중으로 남은 주문 = 0 | 전체 | `orders`: `status IN ('PENDING', 'PAYMENT_UNKNOWN')` 수 |
+| `completedEqualsApproved` 완료된 주문 수 = 결제 승인된 주문 수 | 전체 | `orders`: `status = 'COMPLETED'` 수 / 모의 결제 기록: `status = 'APPROVED'`인 서로 다른 `order_id` 수 |
+| `noApprovalOnFailedOrder` 실패로 끝난 주문인데 결제 승인이 남아 있는 건수 = 0 | 전체 | `orders`: `status = 'FAILED'`인 `order_id` ∩ 모의 결제 기록: `status = 'APPROVED'`인 `order_id` |
+| `orderResponsesRecorded` 주문 성공 응답 수 = 완료된 주문 수 (제안, 명세에 없음) | 전체 | 출처: 부하 집계의 주문 성공 수 / `orders`: `status = 'COMPLETED'` 수 |
+
+- 두 출처(`orders`와 모의 결제 기록)를 잇는 검증은 `delivery-service`의 `verify`가 `GET /internal/runs/{runId}/payments`로 기록을 받아 메모리에서 맞춘다.
+- `orderResponsesRecorded`는 5.1의 `holdResponsesRecorded`와 같은 꼴이다. 응답은 성공인데 주문이 남지 않은 경우를 잡는다. 명세 §5.3에 넣을지는 팀 검토에서 정한다.
+
+### 4.6 시나리오 지표와 쓰는 값
+
+| 지표 | 출처 |
+| --- | --- |
+| 서킷 상태, 바로 실패한 주문 수, 주문 상태별 건수, 처리 중 요청 수, DB 커넥션 사용량, 결제 호출 커넥션 사용량 | `delivery-service`가 `/actuator/prometheus`로 내보냄 (`run_id` 레이블). 서킷 상태는 Resilience4j 지표를 그대로 쓴다 |
+| 결제 API가 받은 승인 요청 수, 실패 응답 수, 무효 요청 수 | `external-mock`이 `/actuator/prometheus`로 내보냄 (`run_id` 레이블) |
+| 주문 요청 수, 주문 에러율, 가게 조회 에러율 / 지연 p99 | 부하 집계. 가게 조회는 보조 요청으로 표시해 공통 지표에서 뺀다 |
+| 재시도 증폭 배수 | `experiment-service`가 계산: `external-mock`의 승인 요청 수 ÷ 부하 집계의 주문 요청 수 |
+| 회복 시간 | `experiment-service`가 계산: 부하 집계의 주문 에러율 시계열과 1초 지표 `faultActive`가 참에서 거짓으로 바뀐 초 |
+
+- 가상 스레드를 쓰므로 "요청 처리 스레드 수"는 플랫폼 스레드 풀이 없어 의미가 약하다. 대신 처리 중 요청 수(`http.server.requests.active`)를 본다([§5.3 빈칸 점검](features-5.3-gaps.md) #10).
+- Prometheus를 거치는 지표의 1초 해상도는 실험 중 수집 주기에 달려 있다(결정 007 남은 것, A가 기준 측정에서 정함).
 
 ## 5. 플랫폼 DB (`experiment-service`)
 
