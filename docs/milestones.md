@@ -93,8 +93,8 @@ gantt
 - [x] 실험 결과 보고서 양식(`docs/deliverables/results/TEMPLATE.md`)
 
 **C**
-- [ ] 장애 조건 설정 형식(종류, 대상, 값, 시작 시점, 지속 시간)이 계약 문서에 들어감
-- [ ] 비교 화면(S-07)에서 쓸 결과 요약 형식이 정해짐
+- [x] 장애 조건 설정 형식(종류, 대상, 값, 시작 시점, 지속 시간)이 계약 문서에 들어감
+- [x] 비교 화면(S-07)에서 쓸 결과 요약 형식이 정해짐
 
 **점검 방법:** 3주차 끝에 세 명이 계약과 스키마를 함께 읽는다. 서버에 접속해 Eureka 화면, Prometheus 수집 대상, 배포된 프런트엔드를 확인한다.
 
@@ -108,6 +108,7 @@ gantt
 - 2주차: 공유 서버에서 계속 운영하기로 정함(결정 기록 019)
 - 2주차: `main` 브랜치 보호는 플랜 변경이나 공개 전까지 팀 약속으로 유지하기로 정함(결정 기록 014)
 - 2주차: `ticketing-service` 뼈대와 대상 서비스 Compose 공통 틀(`infra/compose.scenarios.yaml`)을 붙임. 붙이는 방법은 [대상 서비스 붙이기](design/target-services.md)에 정리함(PR #21)
+- 3주차: C의 장애 조건 계약 반영([`fault-condition-contract.md`](deliverables/fault-condition-contract.md))과 비교 화면 결과 요약 형식 초안([`comparison-summary-format.md`](deliverables/comparison-summary-format.md))을 작성함. A · B 검토 전이라 PR로 올려 확인받음
 
 ## M2. 시나리오 시작 (3~4주차)
 

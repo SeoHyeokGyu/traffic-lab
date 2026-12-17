@@ -83,7 +83,7 @@ export function FaultConditionsEditor({
           kind: nextKind,
           target: item.target,
           startAtSecond: item.startAtSecond,
-          ...(item.durationSeconds !== undefined ? { durationSeconds: item.durationSeconds } : {}),
+          durationSeconds: item.durationSeconds ?? 20,
         };
         if (nextKind === 'LATENCY') {
           return {
