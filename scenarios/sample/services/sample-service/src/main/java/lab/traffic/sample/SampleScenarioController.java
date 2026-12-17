@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 import lab.traffic.contract.api.ScenarioApi;
 import lab.traffic.contract.model.Axis;
+import lab.traffic.contract.model.FaultCondition;
 import lab.traffic.contract.model.LoadShape;
 import lab.traffic.contract.model.Manifest;
 import lab.traffic.contract.model.PostprocessDefinition;
@@ -105,6 +106,17 @@ class SampleScenarioController implements ScenarioApi {
   @Override
   public ResponseEntity<TaskStatus> getReset(UUID runId) {
     return ResponseEntity.ok(done(runId));
+  }
+
+  /** manifest.faultTargets 가 비어 있어 ERROR_RATE 를 직접 만들지 않는다. */
+  @Override
+  public ResponseEntity<Void> applyScenarioFault(UUID runId, FaultCondition faultCondition) {
+    return ResponseEntity.notFound().build();
+  }
+
+  @Override
+  public ResponseEntity<Void> clearScenarioFaults(UUID runId) {
+    return ResponseEntity.notFound().build();
   }
 
   private static TaskStatus done(UUID runId) {
