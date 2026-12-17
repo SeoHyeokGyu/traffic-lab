@@ -28,6 +28,7 @@ const END_REASON_LABELS: Record<EndReason['code'], string> = {
   AUTO_ABORT: '안전장치 자동 중단',
   TARGET_UNAVAILABLE: '대상 서비스 응답 불가',
   PREPARE_FAILED: '데이터 준비 실패',
+  FAULT_INJECTION_FAILED: '장애 주입 실패',
   LOAD_ERROR: '부하 생성 오류',
   POSTPROCESS_TIMEOUT: '후처리 시간 초과',
   VERIFY_ERROR: '검증 실행 오류',
