@@ -1,27 +1,32 @@
 package lab.traffic.subscription.intake;
 
+import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 import lab.traffic.subscription.domain.SubscriptionOrder;
+import lab.traffic.subscription.metrics.SubscriptionMetrics;
 import lab.traffic.subscription.persistence.SubscriptionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/** 전략 A: PostgreSQL 직접 저장. */
+/** 전략 A: PostgreSQL 직접 저장 (기준선). */
 @Component
 @RequiredArgsConstructor
 public class DirectDbIntakeStrategy implements IntakeStrategy {
 
   private final SubscriptionRepository subscriptionRepository;
+  private final SubscriptionMetrics metrics;
 
   @Override
   public String strategyId() {
     return "direct-db";
   }
 
-  // TODO: 단건 접수 검증 후 DB 에 바로 저장한다.
   @Override
   public void accept(SubscriptionOrder order) {
     subscriptionRepository.save(order);
+    metrics.recordConfirmationLatency(
+        order.runId(), Duration.between(order.receivedAt(), OffsetDateTime.now()));
   }
 
   @Override
