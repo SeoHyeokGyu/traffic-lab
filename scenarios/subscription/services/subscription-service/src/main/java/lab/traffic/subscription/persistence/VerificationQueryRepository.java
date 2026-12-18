@@ -1,5 +1,7 @@
 package lab.traffic.subscription.persistence;
 
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -12,23 +14,81 @@ public class VerificationQueryRepository {
 
   private final JdbcClient jdbcClient;
 
-  // TODO: DB 에 저장된 청약 건수를 조회한다.
   public long countSaved(UUID runId) {
-    return 0L;
+    return jdbcClient
+        .sql("SELECT COUNT(*) FROM subscription_order WHERE run_id = :runId")
+        .param("runId", runId)
+        .query(Long.class)
+        .single();
   }
 
-  // TODO: 중복 청약(동일 subscriptionId 또는 동일 사용자 다중 청약) 건수를 조회한다.
-  public long countDuplicates(UUID runId) {
-    return 0L;
+  public long countDuplicateUsers(UUID runId) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT COALESCE(SUM(cnt - 1), 0)
+            FROM (
+              SELECT COUNT(*) AS cnt
+              FROM subscription_order
+              WHERE run_id = :runId
+              GROUP BY user_id
+              HAVING COUNT(*) > 1
+            ) dup
+            """)
+        .param("runId", runId)
+        .query(Long.class)
+        .single();
   }
 
-  // TODO: 마감 시각 이후 서버가 수신해 접수된 건수를 조회한다.
-  public long countAfterDeadline(UUID runId) {
-    return 0L;
+  public long countAfterDeadline(UUID runId, OffsetDateTime deadlineAt) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT COUNT(*)
+            FROM subscription_order
+            WHERE run_id = :runId AND received_at > :deadlineAt
+            """)
+        .param("runId", runId)
+        .param("deadlineAt", deadlineAt)
+        .query(Long.class)
+        .single();
   }
 
-  // TODO: 배정 수량 총합을 조회한다.
+  public List<String> findAfterDeadlineSamples(UUID runId, OffsetDateTime deadlineAt, int limit) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT CONCAT(user_id, ' (', received_at, ')')
+            FROM subscription_order
+            WHERE run_id = :runId AND received_at > :deadlineAt
+            ORDER BY received_at
+            LIMIT :limit
+            """)
+        .param("runId", runId)
+        .param("deadlineAt", deadlineAt)
+        .param("limit", limit)
+        .query(String.class)
+        .list();
+  }
+
+  public long sumRequestedQuantity(UUID runId) {
+    return jdbcClient
+        .sql("SELECT COALESCE(SUM(quantity), 0) FROM subscription_order WHERE run_id = :runId")
+        .param("runId", runId)
+        .query(Long.class)
+        .single();
+  }
+
   public long sumAllocatedShares(UUID runId) {
-    return 0L;
+    return jdbcClient
+        .sql(
+            """
+            SELECT COALESCE(SUM(allocated_shares), 0)
+            FROM subscription_allocation
+            WHERE run_id = :runId
+            """)
+        .param("runId", runId)
+        .query(Long.class)
+        .single();
   }
 }
