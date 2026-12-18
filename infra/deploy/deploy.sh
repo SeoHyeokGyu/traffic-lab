@@ -22,8 +22,7 @@ cd "$REPO_DIR"
 
 # 1단계: 코드를 받은 뒤 새로 받은 스크립트로 다시 실행한다.
 # 실행 중인 스크립트 파일이 바뀌어도 이전 내용으로 배포하지 않게 하려는 것이다.
-# NOTE: 이전 스크립트는 DEPLOY_STAGE=build 로 다시 실행했다. 값이 무엇이든 비어 있지 않으면 2단계로 본다.
-if [[ -z "${DEPLOY_STAGE:-}" ]]; then
+if [[ "${DEPLOY_STAGE:-}" != "build" ]]; then
   requested="${SSH_ORIGINAL_COMMAND:-}"
   if [[ -n "$requested" && ! "$requested" =~ ^[0-9a-f]{40}$ ]]; then
     echo "deploy: rejected command (expected a 40-character commit hash)" >&2
@@ -37,7 +36,7 @@ if [[ -z "${DEPLOY_STAGE:-}" ]]; then
   sha="$(git rev-parse --verify --quiet "${target}^{commit}")" \
     || { echo "deploy: unknown commit $target" >&2; exit 1; }
   git reset --hard --quiet "$sha"
-  DEPLOY_STAGE=apply exec "$REPO_DIR/infra/deploy/deploy.sh"
+  DEPLOY_STAGE=build exec "$REPO_DIR/infra/deploy/deploy.sh"
 fi
 
 # NOTE: 실험 중 배포 금지 확인(결정 013)은 플랫폼 API가 생기면 여기에 넣는다.
