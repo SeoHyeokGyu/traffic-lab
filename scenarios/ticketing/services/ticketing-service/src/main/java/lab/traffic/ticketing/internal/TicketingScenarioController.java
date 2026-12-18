@@ -118,7 +118,7 @@ class TicketingScenarioController implements ScenarioApi {
 
   @Override
   public ResponseEntity<Void> clearScenarioFaults(UUID runId) {
-    return ResponseEntity.notFound().build();
+    return ResponseEntity.noContent().build();
   }
 
   private void requireCurrent(UUID runId) {
