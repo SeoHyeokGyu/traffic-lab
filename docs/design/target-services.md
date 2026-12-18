@@ -44,7 +44,7 @@ spring:
 - 공통 Dockerfile 빌드, 커밋 레이블. 서비스에서는 `build: { <<: *target-build, args: { MODULE: <모듈 경로> } }`만 적는다.
 - 자원 상한 512MB, CPU 0.5개. **추측이며** M2 기준 측정에서 서비스별로 다시 정한다.
 - 관리 포트 health 확인, `on-failure` 재시작.
-- `discovery-server`, `config-server`, `target-db`가 정상이 된 뒤 뜬다. 앵커의 `depends_on`을 덮어쓰면 셋이 빠지므로, Kafka 등을 더할 때는 넷을 모두 적는다.
+- `discovery-server`, `config-server`, `target-db`가 정상이 된 뒤 뜬다. 앵커의 `depends_on`을 덮어쓰면 셋이 빠지므로, Kafka 등을 더할 때는 앵커의 셋까지 모두 적는다(5.2는 Kafka · Redis를 더해 다섯).
 
 서비스에는 `image: traffic-lab/<서비스>:${IMAGE_TAG:-dev}`와 DB 비밀번호 환경 변수(`TICKETING_DB_PASSWORD`, `SUBSCRIPTION_DB_PASSWORD`, `DELIVERY_DB_PASSWORD` 중 자기 것)를 더한다. 호스트 포트는 열지 않는다.
 배포 스크립트는 `compose config --services`로 서비스 목록을 구하므로 따로 고칠 것이 없다. Prometheus는 Eureka로 대상을 찾으므로 역시 고칠 것이 없다.
@@ -71,3 +71,4 @@ spring:
 | 계약 | `docker compose exec -T gateway curl -s <서비스>:8080/internal/scenario/manifest` |
 | 계약이 Gateway로 안 열림 | `curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:8080/<시나리오>/internal/scenario/manifest`가 404 |
 | 지표 | `curl -s 127.0.0.1:9095/api/v1/targets`에서 서비스가 `up` |
+| Kafka 토픽 (쓰는 서비스만) | `docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list`에 토픽이 있음. 브로커 자동 생성이 꺼져 있어 서비스의 `NewTopic` 빈을 `KafkaAdmin`이 기동할 때 만든다. 그러려면 `spring-kafka`가 아니라 `spring-boot-starter-kafka`(자동 구성 포함)에 의존한다 |
