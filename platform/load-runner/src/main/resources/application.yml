@@ -1,0 +1,13 @@
+server:
+  port: ${CONTROL_PORT:8080}
+
+spring:
+  application:
+    name: load-runner
+  threads:
+    virtual:
+      enabled: true
+
+load-runner:
+  target-base-url: ${LOAD_TARGET_BASE_URL:http://gateway:8080}
+  experiment-service-url: ${EXPERIMENT_SERVICE_URL:http://experiment-service:8080}

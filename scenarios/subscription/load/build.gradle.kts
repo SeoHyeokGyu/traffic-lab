@@ -2,7 +2,11 @@ plugins {
     `java-library`
 }
 
-group = "lab.traffic"
+group = "lab.traffic.subscription"
+
+base {
+    archivesName = "subscription-load"
+}
 
 java {
     toolchain {
