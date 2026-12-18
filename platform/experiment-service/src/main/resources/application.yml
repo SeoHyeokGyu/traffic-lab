@@ -3,6 +3,8 @@ spring:
     name: experiment-service
   config:
     import: optional:configserver:http://config-server:8888
+  jackson:
+    default-property-inclusion: non_null
   threads:
     virtual:
       enabled: true
