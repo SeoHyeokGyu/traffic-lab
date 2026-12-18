@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: traffic-lab contract
-  version: 0.1.0
+  version: 0.2.0
   description: |
     traffic-lab의 계약 원본이다(결정 015). 설계와 이 파일로 표현하지 못하는 규칙은 `docs/design/scenario-contract.md`에 있다.
 
@@ -454,8 +454,8 @@ components:
       properties:
         contractVersion:
           type: string
-          description: 이 계약의 버전. 지금은 "0.1".
-          example: "0.1"
+          description: 이 계약의 버전. 지금은 "0.2". ScenarioApi · 스키마가 호환되지 않게 바뀌면 minor를 올린다.
+          example: "0.2"
         scenarioId:
           type: string
           pattern: "^[a-z][a-z0-9-]*$"

@@ -1,5 +1,5 @@
 {
-  "contractVersion": "0.1",
+  "contractVersion": "0.2",
   "scenarioId": "ticketing",
   "version": "2026-12-05.2",
   "name": "좌석 지정 티켓 예매",
