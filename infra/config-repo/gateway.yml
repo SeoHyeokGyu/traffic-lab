@@ -20,3 +20,9 @@ spring:
                 - Path=/ticketing/**
               filters:
                 - StripPrefix=1
+            - id: subscription
+              uri: lb://subscription-service
+              predicates:
+                - Path=/subscription/**
+              filters:
+                - StripPrefix=1
