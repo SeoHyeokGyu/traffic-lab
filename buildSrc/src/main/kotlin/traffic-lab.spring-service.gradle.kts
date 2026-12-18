@@ -24,8 +24,18 @@ dependencies {
     implementation(platform(libs.findLibrary("spring-cloud-bom").get()))
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("io.micrometer:micrometer-registry-prometheus")
+
+    compileOnly(platform(SpringBootPlugin.BOM_COORDINATES))
+    compileOnly("org.projectlombok:lombok")
+    annotationProcessor(platform(SpringBootPlugin.BOM_COORDINATES))
+    annotationProcessor("org.projectlombok:lombok")
+
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testCompileOnly(platform(SpringBootPlugin.BOM_COORDINATES))
+    testCompileOnly("org.projectlombok:lombok")
+    testAnnotationProcessor(platform(SpringBootPlugin.BOM_COORDINATES))
+    testAnnotationProcessor("org.projectlombok:lombok")
 }
 
 tasks.withType<Test> {
