@@ -192,13 +192,13 @@ export function NewRunPage() {
           list.push({ field: item.id, message: `${item.name} 값을 입력해 주세요.` });
           continue;
         }
-        if (item.minimum !== undefined && raw < item.minimum) {
+        if (item.minimum != null && raw < item.minimum) {
           list.push({
             field: item.id,
             message: `${item.name}은(는) ${item.minimum}${item.unit ?? ''} 이상이어야 합니다.`,
           });
         }
-        if (item.maximum !== undefined && raw > item.maximum) {
+        if (item.maximum != null && raw > item.maximum) {
           list.push({
             field: item.id,
             message: `${item.name}은(는) ${item.maximum}${item.unit ?? ''} 이하여야 합니다.`,
@@ -702,7 +702,7 @@ export function NewRunPage() {
                       className="mt-1.5 w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:border-indigo-500 focus:outline-none"
                     />
                   )}
-                  {(item.minimum !== undefined || item.maximum !== undefined) && (
+                  {(item.minimum != null || item.maximum != null) && (
                     <p className="mt-1 text-[11px] text-slate-500">
                       허용: {item.minimum ?? '-'} ~ {item.maximum ?? '-'}
                       {item.unit ?? ''}
