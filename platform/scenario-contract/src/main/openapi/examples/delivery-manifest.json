@@ -1,0 +1,316 @@
+{
+  "contractVersion": "0.1",
+  "scenarioId": "delivery",
+  "version": "2026-12-18.1",
+  "name": "점심 피크 배달 주문",
+  "summary": "점심시간에 주문이 몰리는 중에 외부 결제 API가 느려지거나 실패한다",
+  "problemType": "외부 API 장애 전파",
+  "description": "주문 → 결제 API 호출 → 가게 접수 → 배달 요청 흐름에서, 결제 API 장애를 외부 호출 보호 전략별로 다르게 막아 번진 범위와 회복 시간을 비교한다.",
+  "axes": [
+    {
+      "id": "payment-protection",
+      "name": "외부 호출 보호 방식",
+      "fixedStrategyId": "timeout-only",
+      "strategies": [
+        {
+          "id": "timeout-only",
+          "name": "타임아웃만 (기준선)",
+          "description": "재시도하지 않는다.",
+          "baseline": true,
+          "verificationExpectedToFail": false,
+          "priority": "P0"
+        },
+        {
+          "id": "immediate-retry",
+          "name": "즉시 재시도",
+          "description": "실패하면 바로 다시 호출한다. 부하가 몇 배로 늘어나는 것을 보여준다.",
+          "baseline": false,
+          "verificationExpectedToFail": false,
+          "priority": "P0"
+        },
+        {
+          "id": "backoff-retry",
+          "name": "대기 시간을 늘려가며 재시도",
+          "description": "재시도 사이의 대기를 늘리고 흔들림을 넣는다.",
+          "baseline": false,
+          "verificationExpectedToFail": false,
+          "priority": "P0"
+        },
+        {
+          "id": "circuit-breaker",
+          "name": "서킷브레이커",
+          "description": "실패율이 임계치를 넘으면 호출을 끊고 바로 실패를 돌려준다.",
+          "baseline": false,
+          "verificationExpectedToFail": false,
+          "priority": "P0"
+        },
+        {
+          "id": "bulkhead",
+          "name": "벌크헤드",
+          "description": "결제 호출이 쓸 수 있는 동시 호출 수를 따로 묶는다.",
+          "baseline": false,
+          "verificationExpectedToFail": false,
+          "priority": "P1"
+        }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "id": "storeCount",
+      "name": "가게 수",
+      "type": "INTEGER",
+      "unit": "개",
+      "minimum": 1,
+      "defaultValue": 100
+    },
+    {
+      "id": "orderAmountMinWon",
+      "name": "주문 금액 (최소)",
+      "type": "INTEGER",
+      "unit": "원",
+      "minimum": 0,
+      "defaultValue": 10000
+    },
+    {
+      "id": "orderAmountMaxWon",
+      "name": "주문 금액 (최대)",
+      "type": "INTEGER",
+      "unit": "원",
+      "minimum": 0,
+      "defaultValue": 30000,
+      "constraintNote": "최소보다 크거나 같게"
+    },
+    {
+      "id": "storeLookupRatioPercent",
+      "name": "가게 조회 요청 비율",
+      "type": "INTEGER",
+      "unit": "%",
+      "minimum": 0,
+      "maximum": 100,
+      "defaultValue": 50,
+      "description": "초당 요청 수 고정에서 요청 하나가 도착 하나이고, 이 비율로 주문과 가게 조회 중 하나를 고른다"
+    },
+    {
+      "id": "paymentTimeoutMillis",
+      "name": "결제 호출 타임아웃",
+      "type": "INTEGER",
+      "unit": "ms",
+      "minimum": 1,
+      "description": "기준 측정 후 정함"
+    },
+    {
+      "id": "paymentPoolSize",
+      "name": "결제 호출 커넥션 풀 크기",
+      "type": "INTEGER",
+      "unit": "개",
+      "minimum": 1,
+      "description": "기준 측정 후 정함. 모든 전략 동일(고정 조건)"
+    },
+    {
+      "id": "maxRetries",
+      "name": "최대 재시도 횟수",
+      "type": "INTEGER",
+      "unit": "회",
+      "defaultValue": 3,
+      "minimum": 0,
+      "appliesTo": ["immediate-retry", "backoff-retry"]
+    },
+    {
+      "id": "retryBackoffBaseMillis",
+      "name": "재시도 대기 시작값",
+      "type": "INTEGER",
+      "unit": "ms",
+      "defaultValue": 500,
+      "minimum": 1,
+      "appliesTo": ["backoff-retry"]
+    },
+    {
+      "id": "retryBackoffMultiplier",
+      "name": "재시도 대기 배수",
+      "type": "NUMBER",
+      "defaultValue": 2,
+      "minimum": 1,
+      "appliesTo": ["backoff-retry"]
+    },
+    {
+      "id": "retryBackoffCapMillis",
+      "name": "재시도 대기 상한",
+      "type": "INTEGER",
+      "unit": "ms",
+      "defaultValue": 4000,
+      "minimum": 1,
+      "appliesTo": ["backoff-retry"]
+    },
+    {
+      "id": "circuitFailureRateThresholdPercent",
+      "name": "서킷 실패율 임계치",
+      "type": "INTEGER",
+      "unit": "%",
+      "defaultValue": 50,
+      "minimum": 1,
+      "maximum": 100,
+      "appliesTo": ["circuit-breaker"]
+    },
+    {
+      "id": "circuitMinCalls",
+      "name": "서킷 최소 호출 수 (창 크기)",
+      "type": "INTEGER",
+      "unit": "건",
+      "defaultValue": 100,
+      "minimum": 1,
+      "appliesTo": ["circuit-breaker"]
+    },
+    {
+      "id": "circuitHalfOpenCalls",
+      "name": "반열림 허용 호출 수",
+      "type": "INTEGER",
+      "unit": "건",
+      "defaultValue": 10,
+      "minimum": 1,
+      "appliesTo": ["circuit-breaker"]
+    },
+    {
+      "id": "circuitOpenDurationSeconds",
+      "name": "서킷 열림 유지 시간",
+      "type": "INTEGER",
+      "unit": "초",
+      "defaultValue": 5,
+      "minimum": 1,
+      "constraintNote": "장애 지속 시간보다 짧게",
+      "appliesTo": ["circuit-breaker"]
+    },
+    {
+      "id": "bulkheadMaxConcurrentCalls",
+      "name": "결제 호출 동시 호출 수",
+      "type": "INTEGER",
+      "unit": "건",
+      "minimum": 1,
+      "description": "기준 측정 후 정함",
+      "appliesTo": ["bulkhead"]
+    }
+  ],
+  "loadShapes": ["RAMP_HOLD"],
+  "metrics": [
+    {
+      "id": "retryAmplification",
+      "name": "재시도 증폭 배수",
+      "unit": "배",
+      "source": "SERVER",
+      "description": "결제 API가 받은 승인 요청 수 ÷ 주문 수. 장애 구간 평균"
+    },
+    {
+      "id": "storeLookupErrorRate",
+      "name": "가게 조회 에러율",
+      "unit": "ratio",
+      "source": "LOAD",
+      "description": "결제와 무관한 가게 조회 API가 받은 영향 (번진 범위). 장애 구간"
+    },
+    {
+      "id": "storeLookupP99",
+      "name": "가게 조회 지연 p99",
+      "unit": "ms",
+      "source": "LOAD",
+      "description": "장애 구간의 가게 조회 응답 시간"
+    },
+    {
+      "id": "recoverySec",
+      "name": "회복 시간",
+      "unit": "초",
+      "source": "SERVER",
+      "description": "장애가 끝난 시점부터 주문 에러율이 장애 전 수준으로 돌아올 때까지"
+    },
+    {
+      "id": "circuitState",
+      "name": "서킷 상태",
+      "unit": "state",
+      "source": "SERVER",
+      "description": "닫힘 / 열림 / 반열림이 바뀐 시점",
+      "appliesTo": ["circuit-breaker"]
+    },
+    {
+      "id": "shortCircuitedOrders",
+      "name": "바로 실패한 주문 수",
+      "unit": "건/초",
+      "source": "SERVER",
+      "description": "서킷이 열려 결제를 호출하지 않고 실패를 돌려준 수",
+      "appliesTo": ["circuit-breaker"]
+    },
+    {
+      "id": "activeRequests",
+      "name": "처리 중 요청 수",
+      "unit": "건",
+      "source": "SERVER",
+      "description": "http.server.requests.active"
+    },
+    {
+      "id": "paymentPoolActive",
+      "name": "결제 호출 커넥션 사용량",
+      "unit": "개",
+      "source": "SERVER",
+      "description": "결제 호출에 쓰는 HTTP 커넥션 풀의 사용 중 커넥션 수"
+    },
+    {
+      "id": "ordersCompleted",
+      "name": "완료된 주문 수",
+      "unit": "건",
+      "source": "SERVER",
+      "description": "주문 상태별 건수 (완료)"
+    },
+    {
+      "id": "ordersFailed",
+      "name": "실패한 주문 수",
+      "unit": "건",
+      "source": "SERVER",
+      "description": "주문 상태별 건수 (실패)"
+    },
+    {
+      "id": "ordersPending",
+      "name": "처리 중인 주문 수",
+      "unit": "건",
+      "source": "SERVER",
+      "description": "주문 상태별 건수 (처리 중 · 결제 확인 중)"
+    }
+  ],
+  "events": [],
+  "responseClasses": {
+    "primaryRequest": "주문 생성 요청",
+    "success": "주문 완료",
+    "rejected": "서킷이 열려 바로 돌려준 실패, 벌크헤드가 가득 차 받지 않은 주문",
+    "contention": "없음",
+    "failure": "5xx, 타임아웃, 연결 실패 (주입한 장애 때문에 생긴 것도 포함)"
+  },
+  "verificationChecks": [
+    {
+      "id": "noDuplicateApproval",
+      "description": "같은 주문에 결제 승인이 두 번 이상 된 건수 = 0"
+    },
+    {
+      "id": "noPendingOrder",
+      "description": "처리 중으로 남은 주문 = 0"
+    },
+    {
+      "id": "completedEqualsApproved",
+      "description": "완료된 주문 수 = 결제 승인된 주문 수"
+    },
+    {
+      "id": "noApprovalOnFailedOrder",
+      "description": "실패로 끝난 주문인데 결제 승인이 남아 있는 건수 = 0"
+    },
+    {
+      "id": "orderResponsesRecorded",
+      "description": "주문 성공 응답 수 = 완료된 주문 수"
+    }
+  ],
+  "postprocess": {
+    "supported": false
+  },
+  "faultTargets": [
+    {
+      "id": "payment-api",
+      "name": "모의 결제 API",
+      "description": "외부 결제 API 호출 경로. `toxiproxy:8666` → `external-mock:8080`",
+      "kinds": ["LATENCY", "ERROR_RATE", "DISCONNECT"]
+    }
+  ]
+}

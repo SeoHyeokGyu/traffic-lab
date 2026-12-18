@@ -10,4 +10,7 @@ include(
     "scenarios:sample:load",
     "scenarios:sample:services:sample-service",
     "scenarios:ticketing:services:ticketing-service",
+    "scenarios:delivery:load",
+    "scenarios:delivery:services:delivery-service",
+    "scenarios:delivery:services:external-mock",
 )
