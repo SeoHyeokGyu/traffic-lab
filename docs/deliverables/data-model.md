@@ -129,7 +129,116 @@ erDiagram
 
 ## 3. 5.2 공모주 청약 (담당 B)
 
-작성 전.
+스키마 `subscription`. 사람 테이블은 두지 않는다. 가상 사용자 ID(예: `user-<runId>-42`)를 그대로 쓴다.
+대량 쓰기·배치 INSERT 시 부모 행 락 경합을 피하기 위해 외래 키를 두지 않는다.
+
+DB 접근은 **JPA(`Persistable`) + `JdbcTemplate`/`JdbcClient` 병행**으로 한다(결정 016). 회차 생성과 단건(`direct-db`) 접수는 JPA를 쓰고, `ON CONFLICT DO NOTHING` 배치 INSERT·배정 저장·정합성 검증·`reset` 정리는 SQL이 그대로 드러나는 `JdbcTemplate`/`JdbcClient`를 쓴다. 마이그레이션은 `subscription-service` 모듈의 Flyway SQL 파일(`V1__init.sql`)로 둔다.
+
+```mermaid
+erDiagram
+    subscription_round ||--o{ subscription_order : "청약 접수"
+    subscription_order ||--o| subscription_allocation : "배정 · 환불"
+    subscription_round {
+        uuid run_id PK
+        bigint total_shares
+        bigint max_shares_per_user
+        bigint share_price
+        timestamptz deadline_at
+        text intake_strategy
+        text allocation_strategy
+    }
+    subscription_order {
+        uuid subscription_id PK
+        uuid run_id
+        text user_id
+        bigint quantity
+        bigint deposit_amount
+        timestamptz received_at
+        timestamptz persisted_at
+    }
+    subscription_allocation {
+        uuid subscription_id PK
+        uuid run_id
+        text user_id
+        bigint requested_quantity
+        bigint allocated_shares
+        bigint deposit_amount
+        bigint refund_amount
+        timestamptz allocated_at
+    }
+```
+
+### 3.1 `subscription_round`
+
+`prepare`가 실험 시작 시 1행 만든다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| `run_id` | uuid | PK |
+| `total_shares` | bigint | 공모 수량 |
+| `max_shares_per_user` | bigint | 1인 청약 한도 |
+| `share_price` | bigint | 공모가 (증거금률 100%) |
+| `deadline_at` | timestamptz | 청약 마감 시각 |
+| `intake_strategy` | text | `direct-db`, `kafka`, `in-memory-batch`, `redis-stream` |
+| `allocation_strategy` | text | `single-batch`, `partitioned-batch` |
+| `created_at` | timestamptz | |
+
+### 3.2 `subscription_order`
+
+청약 접수 1건당 1행. `(run_id, user_id)`에 유일 제약을 두어 1인 1회 청약을 보장한다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| `subscription_id` | uuid | PK |
+| `run_id` | uuid | |
+| `user_id` | text | `(run_id, user_id)` 유일 |
+| `quantity` | bigint | 신청 수량 |
+| `deposit_amount` | bigint | 예치 증거금 (`quantity * share_price`) |
+| `received_at` | timestamptz | 서버가 요청을 수신한 시각 (마감 판정 · 확정 지연 기준) |
+| `persisted_at` | timestamptz | DB에 저장 완료된 시각 |
+
+인덱스: `(run_id, received_at)`.
+
+### 3.3 `subscription_allocation`
+
+`postprocess` 배정 배치 완료 후 청약자당 1행 저장한다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| `subscription_id` | uuid | PK |
+| `run_id` | uuid | |
+| `user_id` | text | |
+| `requested_quantity` | bigint | 신청 수량 |
+| `allocated_shares` | bigint | 배정 수량 |
+| `deposit_amount` | bigint | 예치 증거금 |
+| `refund_amount` | bigint | 환불액 (`deposit_amount - allocated_shares * share_price`) |
+| `allocated_at` | timestamptz | |
+
+인덱스: `(run_id)`.
+
+### 3.4 비동기 버퍼 저장소 (Kafka · 메모리 · Redis Streams)
+
+| 대상 | 이름 / 형식 | 내용 |
+| --- | --- | --- |
+| Kafka 토픽 | `subscription-orders` (파티션 3, 복제 1) | `userId`를 키로 `SubscriptionOrder` JSON 발행. 컨슈머 그룹 `subscription-intake`가 배치로 읽어 `ON CONFLICT DO NOTHING` 저장 |
+| Redis Streams | `subscription:orders:{runId}` | 컨슈머 그룹 `subscription-intake`가 `XREADGROUP`으로 배치 읽기 후 `XACK`. `reset` 시 스트림 키 삭제 |
+| 인메모리 큐 | `LinkedBlockingQueue<SubscriptionOrder>` | 가상 스레드 플러셔가 배치 크기·주기마다 꺼내 `saveBatch` 호출 |
+
+### 3.5 정합성 검증식과 쓰는 값
+
+| 검증식 (§5.2) | 적용 | 쓰는 값 |
+| --- | --- | --- |
+| `noLostSubscriptions` 접수 성공 응답 수 = DB 저장 수 | 전체 | 서비스 성공 응답 카운터(`acceptedCount`) / `subscription_order` 행 수 |
+| `noDuplicateSubscriptions` 중복 저장 0건 | 전체 | `subscription_order`: `user_id`별 `COUNT(*) > 1` 초과 건수 합 |
+| `noAfterDeadlineAccepted` 마감 후 수신 접수 0건 | 전체 | `subscription_order`: `received_at > deadline_at` 행 수 |
+| `allocationSumMatches` 배정 합계 = `min(공모 수량, 청약 합계)` | 전체 | `min(total_shares, SUM(quantity))` / `SUM(subscription_allocation.allocated_shares)` |
+
+### 3.6 시나리오 지표와 쓰는 값
+
+| 지표 | 출처 |
+| --- | --- |
+| 접수 확정 지연(`subscription_confirmation_seconds`), 저장 대기 건수(`subscription_pending_count`), 마감 후 거절 건수(`subscription_after_deadline_rejected_total`), 배정 진행률·소요시간·처리건수(`subscription_allocation_*`) | 대상 서비스 `/actuator/prometheus` (`run_id` 레이블) |
+| 최고 접수 TPS, 접수 지연 p99 | 부하 집계 |
 
 ## 4. 5.3 점심 피크 배달 주문 (담당 C)
 

@@ -141,11 +141,11 @@ gantt
 - [ ] 5.1: "락 없음"과 "비관적 락" 좌석 점유 API가 동작하고, `verify`가 중복 판매 수를 돌려줌
 
 **B**
-- [ ] `load-runner`가 가상 스레드로 열린 모델(초당 도착 수 고정)과 닫힌 모델(가상 사용자 수 고정) 부하를 내고, 중단 API로 멈출 수 있음. 끝나면 요청 수와 응답 분류별 건수를 수집함
+- [x] `load-runner`가 가상 스레드로 열린 모델(초당 도착 수 고정)과 닫힌 모델(가상 사용자 수 고정) 부하를 내고, 중단 API로 멈출 수 있음. 끝나면 요청 수와 응답 분류별 건수를 수집함
 - [x] `load-runner-api` SPI(시나리오 인터페이스, 계측 호출기, 실행 컨텍스트)가 있고, `sample-service`에 매니페스트 id `sample`의 스텁 시나리오(`load` 모듈)를 두어 이를 구현함. B는 시나리오 담당이 `load` 모듈을 시작할 수 있도록 SPI 인터페이스를 B의 M2 첫 주에 먼저 공개함
 - [ ] 부하 생성기 정확도 확인: 도착 간격 오차를 재고, 지연을 예정 시각부터 재는지(coordinated omission 방지) 느린 대상으로 확인함
-- [ ] 실험 설정 화면이 `manifest` 응답을 읽어 시나리오별 설정 항목을 그림
-- [ ] 5.2: "DB에 바로 저장" 접수 API가 동작하고, `verify`가 유실 · 중복 · 마감 후 접수 건수를 돌려줌
+- [x] 실험 설정 화면이 `manifest` 응답을 읽어 시나리오별 설정 항목을 그림
+- [x] 5.2: "DB에 바로 저장" 접수 API가 동작하고, `verify`가 유실 · 중복 · 마감 후 접수 건수를 돌려줌
 
 **C**
 - [ ] 장애 주입 모듈이 지연과 연결 끊김을 적용 · 해제함. 시작 시점과 지속 시간을 예약할 수 있고, `POST /reset`으로 전체 해제됨
@@ -154,7 +154,8 @@ gantt
 
 **점검 방법:** 스텁 시나리오 실행을 API로 시연하고 상태 전이 기록을 확인한다. 시나리오마다 기준선 전략을 한 번씩 실행해 `verify` 결과를 본다.
 
-**변경 기록:** 없음
+**변경 기록:**
+- 3주차(B): `subscription-service` · `scenarios/subscription/load` · `subscription-manifest.json` 및 Compose/Config/Gateway 연동을 구현함(PR #26). 이어서 `platform/load-runner`, `platform/experiment-service`, 프런트엔드 실제 백엔드 API 전환(PR #27) 및 설정 범위 검증 `null` 비교 수정(PR #29)을 반영함
 
 ## M3. MVP, 1차 데모 (5~7주차)
 
@@ -187,7 +188,8 @@ gantt
 
 **점검 방법:** 1차 데모. 화면에서 같은 설정으로 "락 없음"과 "비관적 락"을 차례로 실행해 차이를 보여준다. 로그인하지 않은 상태에서 실행이 막히는지 확인한다.
 
-**변경 기록:** 없음
+**변경 기록:**
+- 3주차(B): `subscription-service` · `scenarios/subscription/load` · `subscription-manifest.json` 및 Compose/Config/Gateway 연동을 구현함(PR #26). 이어서 `platform/load-runner`, `platform/experiment-service`, 프런트엔드 실제 백엔드 API 전환(PR #27) 및 설정 범위 검증 `null` 비교 수정(PR #29)을 반영함
 
 ## M4. 시나리오 완성 (8~10주차)
 
@@ -220,7 +222,8 @@ gantt
 
 **점검 방법:** 시나리오마다 전략 두 개 이상을 실행해 비교 화면에서 차이를 확인한다. 실험 중에 킬 스위치를 눌러 장애 조건과 데이터가 정리되는지 확인한다.
 
-**변경 기록:** 없음
+**변경 기록:**
+- 3주차(B): `subscription-service` · `scenarios/subscription/load` · `subscription-manifest.json` 및 Compose/Config/Gateway 연동을 구현함(PR #26). 이어서 `platform/load-runner`, `platform/experiment-service`, 프런트엔드 실제 백엔드 API 전환(PR #27) 및 설정 범위 검증 `null` 비교 수정(PR #29)을 반영함
 
 ## M5. 관측 · 검증 (11~12주차)
 
@@ -247,7 +250,8 @@ gantt
 
 **점검 방법:** 보고서의 결론마다 수치 근거가 있는지 서로 확인한다. 근거가 모자란 부분이 남은 작업이다.
 
-**변경 기록:** 없음
+**변경 기록:**
+- 3주차(B): `subscription-service` · `scenarios/subscription/load` · `subscription-manifest.json` 및 Compose/Config/Gateway 연동을 구현함(PR #26). 이어서 `platform/load-runner`, `platform/experiment-service`, 프런트엔드 실제 백엔드 API 전환(PR #27) 및 설정 범위 검증 `null` 비교 수정(PR #29)을 반영함
 
 ## M6. 안정화, 최소 완료 기준 (13주차)
 
@@ -274,7 +278,8 @@ gantt
 
 **점검 방법:** 로그인하지 않은 상태와 실행자 계정으로 각각 화면을 돌며 할 수 있는 일과 없는 일을 확인한다.
 
-**변경 기록:** 없음
+**변경 기록:**
+- 3주차(B): `subscription-service` · `scenarios/subscription/load` · `subscription-manifest.json` 및 Compose/Config/Gateway 연동을 구현함(PR #26). 이어서 `platform/load-runner`, `platform/experiment-service`, 프런트엔드 실제 백엔드 API 전환(PR #27) 및 설정 범위 검증 `null` 비교 수정(PR #29)을 반영함
 
 ## M7. 마무리 (14~16주차)
 
@@ -293,4 +298,5 @@ gantt
 **A · B · C**
 - [ ] 각자 시나리오의 결과 보고서를 최종 정리하고, 그 내용으로 블로그 글 한 편을 씀
 
-**변경 기록:** 없음
+**변경 기록:**
+- 3주차(B): `subscription-service` · `scenarios/subscription/load` · `subscription-manifest.json` 및 Compose/Config/Gateway 연동을 구현함(PR #26). 이어서 `platform/load-runner`, `platform/experiment-service`, 프런트엔드 실제 백엔드 API 전환(PR #27) 및 설정 범위 검증 `null` 비교 수정(PR #29)을 반영함

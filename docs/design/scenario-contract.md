@@ -96,7 +96,7 @@ manifest의 `responseClasses`는 화면용 설명일 뿐 규칙이 아니다. �
 
 ## 8. 예시 manifest
 
-5.1(A)의 예시는 A가 먼저 써서 형식을 보인다. 5.2, 5.3은 B, C가 쓴다.
+5.1(A)의 `ticketing-manifest.json`과 5.2(B)의 `subscription-manifest.json`이 작성되어 있다. 5.3(C)는 C가 쓴다.
 
 ## 9. 남은 것
 

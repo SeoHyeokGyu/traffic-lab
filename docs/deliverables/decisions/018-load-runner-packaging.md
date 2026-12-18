@@ -58,7 +58,7 @@
 - 부하용 Gateway는 따로 띄우지 않고 기존 `gateway`를 `load`에도 붙인다. 따로 띄워도 Eureka 때문에 기본 네트워크에 붙어 관리 포트 9090이 `load`에서 닿는 것은 같고, 메모리만 더 든다(결정 019).
 - `load`와 `control`은 `internal` 네트워크다. 밖(인터넷)으로 나가지 못한다.
 - `gateway`는 IP 두 개를 가진다. Eureka에 `load` 쪽 IP가 등록되면 Prometheus가 수집하지 못하므로 기본 네트워크를 먼저 붙인다(`priority`).
-- `load-runner` 서비스는 모듈이 생길 때까지 profile `load-runner`로 꺼 둔다. 환경 변수 이름은 아래처럼 확정했고, `load-runner`는 이 이름으로 설정을 읽는다.
+- `load-runner` 서비스는 모듈이 구현되어 `infra/compose.platform.yaml`에서 기본 기동으로 활성화되어 있다. 환경 변수 이름은 아래처럼 확정했고, `load-runner`는 이 이름으로 설정을 읽는다.
 - 환경 변수: `LOAD_TARGET_BASE_URL`(부하 대상, `http://gateway:8080`), `CONTROL_PORT`(`experiment-service`가 제어 API를 부르는 포트), `EXPERIMENT_SERVICE_URL`(1초 집계를 보낼 곳).
 
 ## 다시 볼 조건
