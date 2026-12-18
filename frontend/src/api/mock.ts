@@ -186,6 +186,7 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
         { id: 'noExpiredHolds', description: '점유 유지 시간이 지났는데 점유로 남은 좌석 = 0' },
       ],
       postprocess: { supported: false },
+      faultTargets: [],
     },
   },
   subscription: {
@@ -508,6 +509,7 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
         supported: true,
         timeoutSettingId: 'postprocessTimeoutSeconds',
       },
+      faultTargets: [],
     },
   },
   delivery: {
@@ -623,6 +625,14 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
         { id: 'noOrphanPayment', description: '실패 주문에 남은 결제 승인 = 0' },
       ],
       postprocess: { supported: false },
+      faultTargets: [
+        {
+          id: 'payment-api',
+          name: '모의 결제 API',
+          description: '외부 결제 API 호출 경로(Toxiproxy `payment-api` 프록시)',
+          kinds: ['LATENCY', 'ERROR_RATE', 'DISCONNECT'],
+        },
+      ],
     },
   },
 };

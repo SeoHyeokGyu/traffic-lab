@@ -2,6 +2,7 @@ package lab.traffic.subscription.internal;
 
 import java.util.UUID;
 import lab.traffic.contract.api.ScenarioApi;
+import lab.traffic.contract.model.FaultCondition;
 import lab.traffic.contract.model.Manifest;
 import lab.traffic.contract.model.RunSettings;
 import lab.traffic.contract.model.RunStatus;
@@ -78,6 +79,17 @@ class SubscriptionScenarioController implements ScenarioApi {
   @Override
   public ResponseEntity<TaskStatus> getReset(UUID runId) {
     return ResponseEntity.ok(lifecycleManager.getReset(runId));
+  }
+
+  /** 5.2 의 manifest.faultTargets 는 비어 있어 애플리케이션 내 장애를 직접 주입하지 않는다. */
+  @Override
+  public ResponseEntity<Void> applyScenarioFault(UUID runId, FaultCondition faultCondition) {
+    return ResponseEntity.notFound().build();
+  }
+
+  @Override
+  public ResponseEntity<Void> clearScenarioFaults(UUID runId) {
+    return ResponseEntity.notFound().build();
   }
 
   private static ResponseEntity<TaskStatus> accepted(TaskStatus status) {

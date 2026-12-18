@@ -336,7 +336,7 @@ export function NewRunPage() {
             thinkTimeMillis,
           },
         },
-        ...(faults.length > 0 ? { faults } : {}),
+        faults,
       };
 
       const batch = await apiClient.createRuns(payload);

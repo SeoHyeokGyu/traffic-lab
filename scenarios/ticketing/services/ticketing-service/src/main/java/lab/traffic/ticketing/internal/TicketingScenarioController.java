@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import lab.traffic.contract.api.ScenarioApi;
+import lab.traffic.contract.model.FaultCondition;
 import lab.traffic.contract.model.Manifest;
 import lab.traffic.contract.model.RunSettings;
 import lab.traffic.contract.model.RunStatus;
@@ -107,6 +108,17 @@ class TicketingScenarioController implements ScenarioApi {
   @Override
   public ResponseEntity<TaskStatus> getReset(UUID runId) {
     return ResponseEntity.ok(done(runId));
+  }
+
+  /** 5.1 의 manifest.faultTargets 는 비어 있어 ERROR_RATE 를 직접 만들지 않는다. */
+  @Override
+  public ResponseEntity<Void> applyScenarioFault(UUID runId, FaultCondition faultCondition) {
+    return ResponseEntity.notFound().build();
+  }
+
+  @Override
+  public ResponseEntity<Void> clearScenarioFaults(UUID runId) {
+    return ResponseEntity.notFound().build();
   }
 
   private void requireCurrent(UUID runId) {
