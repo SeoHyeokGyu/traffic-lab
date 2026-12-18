@@ -12,9 +12,17 @@ export function SubscriptionTestPanel() {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<SubscribeCallResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const isDevServer = import.meta.env.DEV;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (!isDevServer && !apiClient.isMockMode) {
+      setResult(null);
+      setError(
+        "로컬 개발 서버(pnpm dev)에서만 직접 호출할 수 있습니다. 운영 환경에서는 '새 실험 설정'에서 실험을 실행해 주세요.",
+      );
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -34,11 +42,16 @@ export function SubscriptionTestPanel() {
     <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold text-white">청약 API 직접 호출</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold text-white">청약 API 직접 호출</h2>
+            <span className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+              로컬 개발 서버 전용
+            </span>
+          </div>
           <p className="text-xs text-slate-400">
-            Gateway(
+            로컬 개발 서버에서 Gateway(
             <span className="font-mono text-slate-300">POST /subscription/subscriptions</span>
-            )를 통해 청약 접수를 직접 테스트합니다.
+            )를 통해 청약 접수를 직접 테스트합니다. 운영 환경에서는 새 실험 설정을 이용해 주세요.
             {apiClient.isMockMode && ' (현재 Mock 모드)'}
           </p>
         </div>
