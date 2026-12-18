@@ -119,7 +119,6 @@ services:
       args:
         MODULE: platform/load-runner
     image: traffic-lab/load-runner:${IMAGE_TAG:-dev}
-    profiles: ["load-runner"]
     restart: on-failure
     # 추측이다. M2 기준 측정에서 다시 정한다. 생성기 포화(CPU 80%)는 이 상한을 기준으로 본다(결정 018).
     # NOTE: 결정 019 의 cpuset 코어 고정은 기준 측정에서 시험한다. 지금은 고정하지 않는다.
