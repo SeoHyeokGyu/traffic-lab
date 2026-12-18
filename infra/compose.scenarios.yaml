@@ -40,16 +40,28 @@ services:
     environment:
       TICKETING_DB_PASSWORD: ${TICKETING_DB_PASSWORD:?infra/.env 에 TICKETING_DB_PASSWORD 를 넣는다}
 
-  # 5.2 · 5.3 도 같은 모양으로 붙인다. 계정 비밀번호는 target-db 가 이미 받는 값을 그대로 넘긴다.
-  # subscription-service:
-  #   <<: *target-service
-  #   build:
-  #     <<: *target-build
-  #     args:
-  #       MODULE: scenarios/subscription/services/subscription-service
-  #   image: traffic-lab/subscription-service:${IMAGE_TAG:-dev}
-  #   environment:
-  #     SUBSCRIPTION_DB_PASSWORD: ${SUBSCRIPTION_DB_PASSWORD:?infra/.env 에 SUBSCRIPTION_DB_PASSWORD 를 넣는다}
-  #   (kafka 가 필요하면 depends_on 에 kafka 를 더한다. depends_on 을 다시 쓰면 앵커의 값을 덮으므로 셋을 모두 적는다)
+  # 5.2 공모주 청약. target-db 계정 subscription (스키마 subscription).
+  subscription-service:
+    <<: *target-service
+    build:
+      <<: *target-build
+      args:
+        MODULE: scenarios/subscription/services/subscription-service
+    image: traffic-lab/subscription-service:${IMAGE_TAG:-dev}
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      target-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SUBSCRIPTION_DB_PASSWORD: ${SUBSCRIPTION_DB_PASSWORD:?infra/.env 에 SUBSCRIPTION_DB_PASSWORD 를 넣는다}
+
+  # 5.3 도 같은 모양으로 붙인다. 계정 비밀번호는 target-db 가 이미 받는 값을 그대로 넘긴다.
   # delivery-service:
   #   ...같은 모양, 계정 delivery, DELIVERY_DB_PASSWORD
