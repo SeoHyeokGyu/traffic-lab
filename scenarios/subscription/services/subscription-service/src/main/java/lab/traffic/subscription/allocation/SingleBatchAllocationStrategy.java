@@ -1,8 +1,12 @@
 package lab.traffic.subscription.allocation;
 
+import java.util.List;
 import java.util.function.DoubleConsumer;
 import lab.traffic.subscription.domain.ActiveRunContext;
+import lab.traffic.subscription.domain.AllocationRecord;
 import lab.traffic.subscription.domain.AllocationSummary;
+import lab.traffic.subscription.domain.SubscriptionOrder;
+import lab.traffic.subscription.metrics.SubscriptionMetrics;
 import lab.traffic.subscription.persistence.SubscriptionRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -12,17 +16,51 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class SingleBatchAllocationStrategy implements AllocationStrategy {
 
+  private static final int CHUNK_SIZE = 500;
+
   private final SubscriptionRepository subscriptionRepository;
+  private final SubscriptionMetrics metrics;
 
   @Override
   public String strategyId() {
     return "single-batch";
   }
 
-  // TODO: 단일 배치 균등 배정 및 환불액 계산을 구현한다.
   @Override
   public AllocationSummary allocate(ActiveRunContext context, DoubleConsumer progressCallback) {
-    progressCallback.accept(1.0);
-    return new AllocationSummary(context.runId(), 0L, 0L, 0L);
+    long startNanos = System.nanoTime();
+    List<SubscriptionOrder> orders = subscriptionRepository.findOrdersByRunId(context.getRunId());
+    if (orders.isEmpty()) {
+      progressCallback.accept(1.0);
+      metrics.updateAllocationProgress(context.getRunId(), 1.0);
+      metrics.recordAllocationDuration(context.getRunId(), 0L);
+      return new AllocationSummary(context.getRunId(), 0L, 0L, 0L);
+    }
+
+    List<AllocationRecord> records =
+        EqualAllocationCalculator.calculate(
+            context.getRunId(), context.getTotalShares(), context.getSharePrice(), orders);
+
+    long processed = 0L;
+    long allocatedShares = 0L;
+    long refundAmount = 0L;
+    for (int i = 0; i < records.size(); i += CHUNK_SIZE) {
+      int end = Math.min(i + CHUNK_SIZE, records.size());
+      List<AllocationRecord> chunk = records.subList(i, end);
+      subscriptionRepository.saveAllocationsBatch(chunk);
+      for (AllocationRecord record : chunk) {
+        allocatedShares += record.allocatedShares();
+        refundAmount += record.refundAmount();
+      }
+      processed += chunk.size();
+      metrics.incrementAllocationProcessed(context.getRunId(), chunk.size());
+      double progress = (double) processed / records.size();
+      progressCallback.accept(progress);
+      metrics.updateAllocationProgress(context.getRunId(), progress);
+    }
+
+    long durationMillis = (System.nanoTime() - startNanos) / 1_000_000L;
+    metrics.recordAllocationDuration(context.getRunId(), durationMillis);
+    return new AllocationSummary(context.getRunId(), records.size(), allocatedShares, refundAmount);
   }
 }
