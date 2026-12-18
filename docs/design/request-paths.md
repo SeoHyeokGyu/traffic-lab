@@ -45,7 +45,7 @@
 
 ## 2. `edge` → 프런트엔드 정적 파일
 
-- Vite가 빌드한 HTML, JS, CSS를 별도 서버 없이 `edge`(nginx)가 직접 내준다. 빌드 결과는 `edge` 이미지에 들어가므로 프런트엔드 배포는 `edge` 이미지를 다시 빌드해 띄우는 것이다([결정 기록 013](../deliverables/decisions/013-deploy-build-on-server.md)).
+- Vite가 빌드한 HTML, JS, CSS를 별도 서버 없이 `edge`(nginx)가 직접 내준다. 빌드 결과는 `edge` 이미지에 들어가므로 프런트엔드 배포는 CI가 `edge` 이미지를 다시 빌드해 GHCR에 올리고 서버가 받아 띄우는 것이다([결정 기록 013](../deliverables/decisions/013-deploy-build-on-server.md)).
 - 화면 경로(S-01 ~ S-10)는 브라우저 라우팅이 처리한다. 모르는 경로는 `index.html`을 돌려줘야 새로고침해도 깨지지 않는다.
 
 ## 3. `edge` → `experiment-service`
