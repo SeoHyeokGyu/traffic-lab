@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { apiClient } from '../api/client';
 import type { ScenarioDetail } from '../api/contract';
+import { SubscriptionTestPanel } from '../components/SubscriptionTestPanel';
 
 const LOAD_SHAPE_LABELS: Record<string, string> = {
   RAMP_HOLD: '점진 증가 후 유지 (RAMP_HOLD)',
@@ -424,6 +425,8 @@ export function ScenarioDetailPage() {
           ))}
         </div>
       </section>
+
+      {manifest.scenarioId === 'subscription' && <SubscriptionTestPanel />}
     </div>
   );
 }
