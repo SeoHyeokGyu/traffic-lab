@@ -1,6 +1,6 @@
 # 장애 조건 설정 형식 (계약 변경안)
 
-> 상태: 초안 (C 작성, A · B 검토 후 머지)
+> 상태: 확정. C가 쓰고 PR #25로 머지, A가 3주차에 검토해 확정했다(계약 0.2, `DELETE faults` 204 정합성 수정 PR).
 > 대상 파일: `platform/scenario-contract/src/main/openapi/contract.yaml` (원본 한 파일, 결정 015)
 > 근거: [기능 상세 명세 §4.6](../features.md#46-장애-주입-f-flt-01), [§4.2](../features.md#42-실험-실행과-실험-대기열-f-exp-02-f-exp-03), [§5.3](../features.md#53-점심-피크-배달-주문-담당-c), [결정 기록 010](decisions/010-platform-service-count.md)(장애 주입은 `experiment-service` 모듈), [014](decisions/014-collaboration-rules.md) · [015](decisions/015-contract-first.md)(계약 변경은 PR + 알림)
 > 함께 볼 파일: [`contract.yaml`](../../platform/scenario-contract/src/main/openapi/contract.yaml) (이 변경이 반영된 원본)

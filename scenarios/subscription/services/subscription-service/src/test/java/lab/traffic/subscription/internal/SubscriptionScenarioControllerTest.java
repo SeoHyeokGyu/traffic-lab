@@ -58,6 +58,12 @@ class SubscriptionScenarioControllerTest {
   }
 
   @Test
+  void clearFaultsAnswersNoContentEvenWithoutAppliedFault() {
+    assertThat(controller.clearScenarioFaults(UUID.randomUUID()).getStatusCode())
+        .isEqualTo(HttpStatus.NO_CONTENT);
+  }
+
+  @Test
   void validateSettingsDetectsCrossFieldErrors() {
     var invalid =
         new RunSettings(

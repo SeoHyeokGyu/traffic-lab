@@ -40,7 +40,7 @@ class SampleScenarioController implements ScenarioApi {
             .primaryRequest("GET /sample/hello");
     var manifest =
         new Manifest(
-            "0.1",
+            "0.2",
             "sample",
             "2026-12-05.1",
             "샘플",
@@ -116,7 +116,7 @@ class SampleScenarioController implements ScenarioApi {
 
   @Override
   public ResponseEntity<Void> clearScenarioFaults(UUID runId) {
-    return ResponseEntity.notFound().build();
+    return ResponseEntity.noContent().build();
   }
 
   private static TaskStatus done(UUID runId) {
