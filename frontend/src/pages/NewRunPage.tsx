@@ -218,6 +218,30 @@ export function NewRunPage() {
       }
     }
 
+    // 공모주 청약 교차 검증: 백엔드 SettingsValidator 와 동일한 기준 적용
+    if (scenarioId === 'subscription') {
+      const normalRps = Number(scenarioSettings.normalRps);
+      const peakRps = Number(scenarioSettings.peakRps);
+      if (!Number.isNaN(normalRps) && !Number.isNaN(peakRps) && peakRps < normalRps) {
+        list.push({
+          field: 'peakRps',
+          message: '최고 초당 요청 수는 평소 초당 요청 수보다 크거나 같아야 합니다.',
+        });
+      }
+      const surgeStart = Number(scenarioSettings.surgeStartBeforeDeadlineSeconds);
+      const deadlineSeconds = Number(scenarioSettings.deadlineSeconds);
+      if (
+        !Number.isNaN(surgeStart) &&
+        !Number.isNaN(deadlineSeconds) &&
+        surgeStart >= deadlineSeconds
+      ) {
+        list.push({
+          field: 'surgeStartBeforeDeadlineSeconds',
+          message: '몰림 시작 시점은 마감 시각보다 짧아야 합니다.',
+        });
+      }
+    }
+
     // 장애 조건 기본 검증
     faults.forEach((fault, idx) => {
       if (Number.isNaN(fault.startAtSecond) || fault.startAtSecond < 0) {
