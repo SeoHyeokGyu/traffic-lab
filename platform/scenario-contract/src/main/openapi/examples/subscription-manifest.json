@@ -317,5 +317,6 @@
   "postprocess": {
     "supported": true,
     "timeoutSettingId": "postprocessTimeoutSeconds"
-  }
+  },
+  "faultTargets": []
 }

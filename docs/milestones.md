@@ -93,8 +93,8 @@ gantt
 - [x] 실험 결과 보고서 양식(`docs/deliverables/results/TEMPLATE.md`)
 
 **C**
-- [ ] 장애 조건 설정 형식(종류, 대상, 값, 시작 시점, 지속 시간)이 계약 문서에 들어감
-- [ ] 비교 화면(S-07)에서 쓸 결과 요약 형식이 정해짐
+- [x] 장애 조건 설정 형식(종류, 대상, 값, 시작 시점, 지속 시간)이 계약 문서에 들어감
+- [x] 비교 화면(S-07)에서 쓸 결과 요약 형식이 정해짐
 
 **점검 방법:** 3주차 끝에 세 명이 계약과 스키마를 함께 읽는다. 서버에 접속해 Eureka 화면, Prometheus 수집 대상, 배포된 프런트엔드를 확인한다.
 
@@ -106,6 +106,9 @@ gantt
 - 1주차: 부하 코드 묶는 방식과 load-runner 배치를 정함(결정 기록 018)
 - 2주차: 결정 기록과 배포 메모에만 있던 인프라 후속 작업 8개를 M2 · M3 A 항목으로 추가함
 - 2주차: 공유 서버에서 계속 운영하기로 정함(결정 기록 019)
+- 2주차: `main` 브랜치 보호는 플랜 변경이나 공개 전까지 팀 약속으로 유지하기로 정함(결정 기록 014)
+- 2주차: `ticketing-service` 뼈대와 대상 서비스 Compose 공통 틀(`infra/compose.scenarios.yaml`)을 붙임. 붙이는 방법은 [대상 서비스 붙이기](design/target-services.md)에 정리함(PR #21)
+- 3주차: C의 장애 조건 계약 반영([`fault-condition-contract.md`](deliverables/fault-condition-contract.md))과 비교 화면 결과 요약 형식 초안([`comparison-summary-format.md`](deliverables/comparison-summary-format.md))을 작성함. A · B 검토 전이라 PR로 올려 확인받음
 
 ## M2. 시나리오 시작 (3~4주차)
 
@@ -130,11 +133,11 @@ gantt
 - [ ] 취소 요청을 받으면 CANCELLED로 끝나고 `reset`이 호출됨
 - [ ] 실시간 차트 컴포넌트가 목업 SSE(1초 간격)를 받아 TPS와 지연 p99를 그림
 - [x] 기준 측정 전에 공유 서버에 남을지 전용 서버로 옮길지 정하고 결정 기록을 남김 (결정 012 공유 서버 절, 013)
-- [ ] 시나리오 대상 서비스를 Compose에 붙이는 방식(공통 설정, 자원 상한, `target-db` 시나리오 계정 연결)이 있고, `ticketing-service`가 그 방식으로 배포됨. 5.2 · 5.3 서비스도 같은 방식으로 붙일 수 있음 (결정 004, `infra/compose.datastores.yaml`, `infra/target-db/init`)
+- [x] 시나리오 대상 서비스를 Compose에 붙이는 방식(공통 설정, 자원 상한, `target-db` 시나리오 계정 연결)이 있고, `ticketing-service`가 그 방식으로 배포됨. 5.2 · 5.3 서비스도 같은 방식으로 붙일 수 있음 (결정 004, `infra/compose.datastores.yaml`, `infra/target-db/init`)
 - [ ] `load-runner` 컨테이너와 `load` · `control` 네트워크가 Compose에 있음(결정 018). 격리 확인은 M3 항목
 - [ ] 기준 측정에서 결정 019의 잡음 줄이는 방법(`cpuset` 코어 고정, 실험별 호스트 CPU 기록)을 시험하고 결과를 `baseline.md`에 적음
 - [ ] 기준 측정 결과로 실험 중 Prometheus 수집 주기와 컨테이너 자원 상한을 정함 (결정 007, compose 파일 주석의 "추측" 값)
-- [ ] `main` 브랜치 보호 규칙을 정함. GitHub Free 비공개 저장소에서는 쓸 수 없어(결정 014), 플랜을 올리거나 저장소를 공개할 때 정하고, 아니면 팀 약속으로 유지한다고 기록함
+- [x] `main` 브랜치 보호 규칙을 정함. GitHub Free 비공개 저장소에서는 쓸 수 없어(결정 014), 플랜을 올리거나 저장소를 공개할 때 정하고, 아니면 팀 약속으로 유지한다고 기록함
 - [ ] 5.1: "락 없음"과 "비관적 락" 좌석 점유 API가 동작하고, `verify`가 중복 판매 수를 돌려줌
 
 **B**

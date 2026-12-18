@@ -21,6 +21,11 @@
 - 다른 사람의 시나리오를 깨는 변경은 CI 빌드와 계약 변경 알림으로 막는다.
 - 문서는 결정과 정리가 잦고 서로 막지 않으므로 빠르게 반영한다.
 
-## 남은 것
+## 브랜치 보호
 
-- GitHub Free 플랜의 비공개 저장소에서는 브랜치 보호와 규칙(ruleset)을 쓸 수 없다(API 확인: "Upgrade to GitHub Pro or make this repository public to enable this feature."). 규칙은 팀 약속으로 지키고, PR의 CI 결과를 머지 전에 확인한다.
+- GitHub Free 플랜의 비공개 저장소에서는 브랜치 보호와 규칙(ruleset)을 쓸 수 없다(API 확인: 403 "Upgrade to GitHub Pro or make this repository public to enable this feature.").
+- 그래서 `main`은 팀 약속으로만 지킨다. 코드는 PR과 CI 통과를 거치고, 문서는 `main`에 바로 올리며, CI가 통과하면 누구나 머지할 수 있다.
+
+## 다시 볼 조건
+
+- 플랜을 올리거나 저장소를 공개할 때 `build` 검사 통과를 필수로 하는 보호 규칙을 켠다. 리뷰 승인은 필수로 하지 않는다(위 결정과 같다).

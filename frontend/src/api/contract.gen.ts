@@ -156,6 +156,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/scenario/runs/{runId}/faults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 시나리오가 직접 만드는 장애 적용 (ERROR_RATE)
+         * @description `manifest.faultTargets[].kinds`에 ERROR_RATE가 있는 시나리오만 구현한다. 없으면 404.
+         *     장애 주입 모듈이 예약한 시각에 부르고, 바로 적용한 뒤 응답한다(202가 아니다).
+         *     같은 `runId`로 다시 부르면 값을 덮어쓴다. LATENCY · DISCONNECT는 Toxiproxy가 만들므로 보내지 않는다.
+         *     5.3은 `external-mock`의 승인 요청에 실패율을 건다. 실패 응답은 503 `PAYMENT_UNAVAILABLE`(일시 장애)이다.
+         */
+        put: operations["applyScenarioFault"];
+        post?: never;
+        /**
+         * 시나리오가 직접 만든 장애 모두 해제
+         * @description 적용된 장애가 없어도 204다. 종료 · 킬 스위치에서 Toxiproxy `POST /reset`과 함께 부른다.
+         */
+        delete: operations["clearScenarioFaults"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/scenarios": {
         parameters: {
             query?: never;
@@ -363,6 +392,29 @@ export interface components {
             /** @description 정합성 검증식 목록. `verify` 결과의 `checks[].id`와 맞춘다. */
             verificationChecks: components["schemas"]["VerificationCheckDefinition"][];
             postprocess: components["schemas"]["PostprocessDefinition"];
+            /**
+             * @description 이 시나리오에 넣을 수 있는 장애 대상(기능 명세 §4.6). 비어 있으면 장애를 넣을 수 없고
+             *     실험 설정 화면(S-03)이 장애 입력을 숨긴다. 1차는 5.3만 `payment-api` 하나를 둔다.
+             * @default []
+             */
+            faultTargets: components["schemas"]["FaultTargetDefinition"][];
+        };
+        FaultTargetDefinition: {
+            /**
+             * @description `FaultCondition.target`에 쓰는 ID. LATENCY · DISCONNECT는 장애 주입 모듈이 이 ID를
+             *     Toxiproxy 프록시 이름으로 바꿔 적용한다(매핑은 Config Server).
+             * @example payment-api
+             */
+            id: string;
+            /** @example 모의 결제 API */
+            name: string;
+            description?: string;
+            /**
+             * @description 이 대상에 허용하는 장애 종류. ERROR_RATE는 Toxiproxy가 만들 수 없는 업무 실패라
+             *     시나리오가 `/internal/scenario/runs/{runId}/faults`로 직접 만든다. ERROR_RATE를 넣은
+             *     시나리오는 그 경로를 구현한다.
+             */
+            kinds: components["schemas"]["FaultKind"][];
         };
         Axis: {
             /** @example seat-hold */
@@ -600,21 +652,54 @@ export interface components {
             run: components["schemas"]["RunSettings"];
             /** @default 1 */
             repeat: number;
-            /** @description 장애 조건 (§4.6). 담당 C가 형식을 정하며 바뀔 수 있다. */
-            faults?: components["schemas"]["FaultCondition"][];
+            /**
+             * @description 장애 조건 (§4.6). 비어 있으면 장애 없는 실험이다.
+             *     형식은 목록이지만 1차는 한 개만 받는다. 장애를 섞으면 어떤 장애가 결과를 바꿨는지 가를 수 없다.
+             * @default []
+             */
+            faults: components["schemas"]["FaultCondition"][];
         };
-        /** @description 초안. 담당 C가 장애 조건 설정 형식을 정한다. */
+        /**
+         * @description LATENCY는 지연(Toxiproxy `latency` toxic), DISCONNECT는 연결 끊김(Toxiproxy 프록시 끄기),
+         *     ERROR_RATE는 업무 실패율(시나리오가 직접 만든다. Toxiproxy는 업무 실패를 만들지 못한다).
+         * @enum {string}
+         */
+        FaultKind: "LATENCY" | "ERROR_RATE" | "DISCONNECT";
+        /**
+         * @description 장애 하나(기능 명세 §4.6). 종류별 값 규칙은 생성기가 단순하게 만들도록 스키마에 두지 않고 서버가 검사한다.
+         *     - LATENCY: `latencyMillis` 필수, `jitterMillis`는 선택(비우면 0, `latencyMillis` 이하). `errorRatePercent`는 없어야 한다.
+         *     - ERROR_RATE: `errorRatePercent` 필수. `latencyMillis` · `jitterMillis`는 없어야 한다.
+         *     - DISCONNECT: 값 필드가 모두 없어야 한다.
+         *     - `target`은 그 시나리오 `manifest.faultTargets[].id` 중 하나이고, `kind`는 그 대상의 `kinds` 안에 있어야 한다.
+         *     - `startAtSecond + durationSeconds` ≤ `load.rampSeconds + load.holdSeconds`.
+         *     어긋나면 400이며 `FieldError.field`에 `faults[0].latencyMillis` 같은 경로를 적는다.
+         *     종류에 맞지 않는 값을 조용히 버리지 않는다. 저장된 설정과 실제 적용이 달라지기 때문이다.
+         */
         FaultCondition: {
-            /** @enum {string} */
-            kind: "LATENCY" | "ERROR_RATE" | "DISCONNECT";
-            /** @description manifest가 허용하는 장애 대상 ID */
+            kind: components["schemas"]["FaultKind"];
+            /**
+             * @description `manifest.faultTargets[].id`. 1차는 5.3의 `payment-api`뿐이다.
+             * @example payment-api
+             */
             target: string;
-            /** @description 0이면 PREPARING에서 적용 */
+            /**
+             * @description 부하 시작부터 센 시작 시점(초). `MetricSample.second`와 같은 기준이며 증가 구간도 포함한다.
+             *     0이면 PREPARING 끝(워밍업 뒤)에 적용해 첫 요청부터 장애를 받게 한다. 워밍업 요청에는 걸지 않는다.
+             *     화면이 장애를 하나 추가할 때 20을 미리 채운다(§5.3 기본값).
+             * @default 20
+             */
             startAtSecond: number;
-            /** @description 비우면 실험이 끝날 때까지 */
-            durationSeconds?: number;
+            /**
+             * @description 지속 시간(초). 비우면 VERIFYING에 들어갈 때까지 유지하며, 이때는 회복 시간을 잴 수 없다.
+             *     화면이 장애를 하나 추가할 때 20을 미리 채운다.
+             * @default 20
+             */
+            durationSeconds: number;
+            /** @description LATENCY만. 지연 시간(ms). 범위는 초안이며 결제 호출 타임아웃을 정한 뒤 다시 본다. */
             latencyMillis?: number;
+            /** @description LATENCY만. 흔들림(ms), `latencyMillis` 이하. 비우면 0 */
             jitterMillis?: number;
+            /** @description ERROR_RATE만. 대상이 실패로 돌려줄 요청 비율(%) */
             errorRatePercent?: number;
         };
         RunBatch: {
@@ -626,7 +711,7 @@ export interface components {
         RunState: "QUEUED" | "PREPARING" | "RUNNING" | "VERIFYING" | "COMPLETED" | "CANCELLED" | "ABORTED" | "FAILED";
         EndReason: {
             /** @enum {string} */
-            code: "COMPLETED" | "CANCELLED_BY_USER" | "BATCH_CANCELLED" | "KILL_SWITCH" | "AUTO_ABORT" | "TARGET_UNAVAILABLE" | "PREPARE_FAILED" | "LOAD_ERROR" | "POSTPROCESS_TIMEOUT" | "VERIFY_ERROR";
+            code: "COMPLETED" | "CANCELLED_BY_USER" | "BATCH_CANCELLED" | "KILL_SWITCH" | "AUTO_ABORT" | "TARGET_UNAVAILABLE" | "PREPARE_FAILED" | "FAULT_INJECTION_FAILED" | "LOAD_ERROR" | "POSTPROCESS_TIMEOUT" | "VERIFY_ERROR";
             /** @description 사람이 읽는 설명 (예 "메모리 90% 3초 지속") */
             message?: string;
         };
@@ -658,6 +743,7 @@ export interface components {
         };
         RunDetail: components["schemas"]["RunSummary"] & {
             settings: components["schemas"]["RunSettings"];
+            /** @description 요청한 장애 조건. 실제 적용 · 해제 시각은 `MetricSample.faultActive`로 본다. */
             faults?: components["schemas"]["FaultCondition"][];
             manifestVersion: string;
             /** @description 서비스 이름 → 이미지의 커밋 해시 (결정 013) */
@@ -710,6 +796,10 @@ export interface components {
             /** @description 부하 시작부터 경과 초. SSE `id`와 같다. */
             second: number;
             phase: components["schemas"]["Phase"];
+            /**
+             * @description 이 초에 장애가 실제로 걸려 있었으면 참. 설정값이 아니라 장애 주입 모듈이 적용 · 해제한 시각으로 정한다.
+             *     차트의 장애 구간 배경과 회복 시간(§5.3)이 이 값을 쓴다.
+             */
             faultActive: boolean;
             outcomes: components["schemas"]["OutcomeCounts"];
             /** @description 1초 동안 끝난 공통 지표 대상 요청 수 (네 분류 합) */
@@ -1004,6 +1094,52 @@ export interface operations {
         requestBody?: never;
         responses: {
             202: components["responses"]["TaskAccepted"];
+        };
+    };
+    applyScenarioFault: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FaultCondition"];
+            };
+        };
+        responses: {
+            /** @description 적용됨 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+        };
+    };
+    clearScenarioFaults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runId: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 해제됨 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     listScenarios: {
