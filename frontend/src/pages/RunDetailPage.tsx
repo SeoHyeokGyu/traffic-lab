@@ -12,11 +12,10 @@ import {
   XCircle,
   Zap,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { apiClient } from '../api/client';
 import type { EndReason, MetricSample, RunDetail, ScenarioDetail } from '../api/contract';
-import { getMockRunDetail, getMockRunMetrics } from '../api/mockDetails';
 import { MetricsChart } from '../components/MetricsChart';
 import { RunStateBadge } from '../components/RunStateBadge';
 
@@ -68,14 +67,35 @@ function formatDateTime(iso?: string): string {
 
 export function RunDetailPage() {
   const { runId } = useParams<{ runId: string }>();
+  const [detail, setDetail] = useState<RunDetail | null>(null);
+  const [samples, setSamples] = useState<MetricSample[]>([]);
+  const [loading, setLoading] = useState(true);
   const [scenarioDetail, setScenarioDetail] = useState<ScenarioDetail | null>(null);
 
-  const detail: RunDetail | null = useMemo(() => (runId ? getMockRunDetail(runId) : null), [runId]);
-
-  const samples: MetricSample[] = useMemo(
-    () => (runId && detail ? getMockRunMetrics(runId) : []),
-    [runId, detail],
-  );
+  useEffect(() => {
+    let cancelled = false;
+    async function loadRun() {
+      if (!runId) {
+        setDetail(null);
+        setSamples([]);
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      const [runDetail, runSamples] = await Promise.all([
+        apiClient.getRunDetail(runId),
+        apiClient.getRunMetrics(runId),
+      ]);
+      if (cancelled) return;
+      setDetail(runDetail);
+      setSamples(runSamples);
+      setLoading(false);
+    }
+    void loadRun();
+    return () => {
+      cancelled = true;
+    };
+  }, [runId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -94,6 +114,15 @@ export function RunDetailPage() {
       cancelled = true;
     };
   }, [detail]);
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-6xl animate-pulse space-y-4">
+        <div className="h-28 rounded-2xl bg-slate-900" />
+        <div className="h-64 rounded-xl bg-slate-900" />
+      </div>
+    );
+  }
 
   if (!detail) {
     return (

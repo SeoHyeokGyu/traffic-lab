@@ -1,7 +1,9 @@
 import type {
   CreateRunsRequest,
   KillSwitch,
+  MetricSample,
   RunBatch,
+  RunDetail,
   RunPage,
   RunSummary,
   ScenarioDetail,
@@ -23,6 +25,7 @@ import {
   type SafetyHistoryEvent,
   updateMockRecording,
 } from './mock';
+import { getMockRunDetail, getMockRunMetrics } from './mockDetails';
 
 export type { RecordingMeta, SafetyHistoryEvent };
 
@@ -46,7 +49,7 @@ export interface SubscribeCallResult {
   body: SubscribeResponse;
 }
 
-const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
+const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
@@ -90,6 +93,24 @@ export const apiClient = {
       return await fetchJson<RunSummary>(`/api/runs/${encodeURIComponent(runId)}`);
     } catch {
       return null;
+    }
+  },
+
+  async getRunDetail(runId: string): Promise<RunDetail | null> {
+    if (USE_MOCK) return getMockRunDetail(runId) ?? null;
+    try {
+      return await fetchJson<RunDetail>(`/api/runs/${encodeURIComponent(runId)}`);
+    } catch {
+      return null;
+    }
+  },
+
+  async getRunMetrics(runId: string): Promise<MetricSample[]> {
+    if (USE_MOCK) return getMockRunMetrics(runId);
+    try {
+      return await fetchJson<MetricSample[]>(`/api/runs/${encodeURIComponent(runId)}/metrics`);
+    } catch {
+      return [];
     }
   },
 

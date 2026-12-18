@@ -495,9 +495,7 @@ export function getMockRunMetrics(runId: string): MetricSample[] {
       50,
       Math.max(
         2,
-        Math.round(
-          (strategyId === 'kafka-buffered' ? 14 : 34) * rampFactor * (faultActive ? 1.35 : 1),
-        ),
+        Math.round((strategyId === 'kafka' ? 14 : 34) * rampFactor * (faultActive ? 1.35 : 1)),
       ),
     );
     const targetCpu = Math.min(
@@ -513,15 +511,17 @@ export function getMockRunMetrics(runId: string): MetricSample[] {
     const scenarioMetrics: Record<string, number | null> =
       scenarioId === 'subscription'
         ? {
-            kafkaLag:
-              strategyId === 'kafka-buffered'
+            pendingCount:
+              strategyId === 'kafka' ||
+              strategyId === 'in-memory-batch' ||
+              strategyId === 'redis-stream'
                 ? Math.round(
                     (faultActive ? 420 : 65) *
                       rampFactor *
                       (0.8 + deterministicUnit(seed + 101, second) * 0.4),
                   )
                 : 0,
-            batchProgress: second >= 55 ? Math.min(100, (second - 54) * 20) : 0,
+            allocationProgress: second >= 55 ? Math.min(1, (second - 54) * 0.2) : 0,
           }
         : {
             queueLength: strategyId === 'redis-queue' ? Math.round(180 * rampFactor) : 0,
