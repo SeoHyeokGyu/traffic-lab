@@ -356,8 +356,8 @@ export interface components {
     schemas: {
         Manifest: {
             /**
-             * @description 이 계약의 버전. 지금은 "0.1".
-             * @example 0.1
+             * @description 이 계약의 버전. 지금은 "0.2". ScenarioApi · 스키마가 호환되지 않게 바뀌면 minor를 올린다.
+             * @example 0.2
              */
             contractVersion: string;
             /** @example ticketing */

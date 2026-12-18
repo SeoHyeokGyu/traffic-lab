@@ -12,7 +12,7 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
     available: true,
     manifestFetchedAt: '2026-12-06T05:30:00Z',
     manifest: {
-      contractVersion: '0.1',
+      contractVersion: '0.2',
       scenarioId: 'ticketing',
       version: '2026-12-06.1',
       name: '좌석 지정 티켓 예매',
@@ -193,7 +193,7 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
     available: true,
     manifestFetchedAt: '2026-12-13T06:00:00Z',
     manifest: {
-      contractVersion: '0.1',
+      contractVersion: '0.2',
       scenarioId: 'subscription',
       version: '2026-12-13.1',
       name: '공모주 청약',
@@ -516,7 +516,7 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
     available: false,
     manifestFetchedAt: '2026-12-06T05:30:00Z',
     manifest: {
-      contractVersion: '0.1',
+      contractVersion: '0.2',
       scenarioId: 'delivery',
       version: '2026-12-06.1',
       name: '점심 피크 배달 주문',

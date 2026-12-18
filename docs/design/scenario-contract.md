@@ -31,14 +31,18 @@
 | --- | --- | --- |
 | 설정 저장 전 | `GET manifest`, `POST validate` | 바로 |
 | PREPARING | `POST prepare` → `GET prepare`를 1초마다 | `SUCCEEDED`. `FAILED`면 실험 FAILED |
+| 장애 시작 (`startAtSecond`) | `PUT faults` (ERROR_RATE를 선언한 시나리오만). `startAtSecond=0`이면 PREPARING 끝(워밍업 뒤)에 | 204. 실패하면 `FAULT_INJECTION_FAILED` |
 | RUNNING | `GET status`를 1초마다 | `endConditionMet`가 참이거나 지속 시간이 끝남 |
 | RUNNING (부하 종료 후) | `POST postprocess` → `GET postprocess`를 1초마다 | `SUCCEEDED`. 후처리 제한 시간을 넘거나 `FAILED`면 실험 FAILED |
+| 장애 해제 | `DELETE faults`와 Toxiproxy `POST /reset`을 함께. VERIFYING 진입, 취소 · 중단 · 실패, 킬 스위치에서 | 204. 적용된 장애가 없어도 204 |
 | VERIFYING | `POST verify` → `GET verify`를 1초마다 | `SUCCEEDED`이면 결과를 저장 |
 | 종료 상태 진입 | `POST reset` → `GET reset` | `SUCCEEDED`. 실패하면 기록만 하고 다음 `prepare`가 한 번 더 지운다(§4.7) |
 
 **오래 걸리는 일은 비동기로 한다.** `prepare`(데이터 채우기)와 `postprocess`(배정 배치)는 수십 초 넘게 걸릴 수 있다. 응답을 기다리며 연결을 붙잡으면 취소와 킬 스위치를 처리하기 어렵고, 타임아웃을 호출마다 따로 맞춰야 한다. 네 작업 모두 같은 모양(202 + 상태 조회)으로 둔다.
 
-**다시 보내도 안전하다.** 같은 `runId`로 POST를 다시 보내면 새로 시작하지 않고 지금 상태를 돌려준다. 플랫폼은 네트워크 오류가 나면 그냥 다시 보낸다.
+**다시 보내도 안전하다.** 같은 `runId`로 POST를 다시 보내면 새로 시작하지 않고 지금 상태를 돌려준다. `PUT faults`는 값을 덮어쓰고, `DELETE faults`는 몇 번 불러도 204다. 플랫폼은 네트워크 오류가 나면 그냥 다시 보낸다.
+
+**장애는 플랫폼이 예약한다.** `faults`는 장애 주입 모듈이 `startAtSecond`에 맞춰 부르고 바로 적용된다(202가 아니다). ERROR_RATE를 직접 만들지 않는 시나리오는 `PUT`에 404, `DELETE`에 204로 답한다. 형식과 규칙은 [장애 조건 설정 형식](../deliverables/fault-condition-contract.md)에 있다.
 
 **한 번에 실험 하나.** 대상 서비스는 준비 중이거나 실행 중인 `runId`가 있을 때 다른 `runId`의 `prepare`를 409로 거절한다.
 
@@ -84,7 +88,7 @@ manifest의 `responseClasses`는 화면용 설명일 뿐 규칙이 아니다. �
 | 스키마 | 담당 | 관련 M1 항목 |
 | --- | --- | --- |
 | `LoadSettings`, `LoadMode`, `LoadShape` | B | 부하 생성기 설정 형식 (확정: `contract.yaml` + `platform/load-runner-api/`) |
-| `FaultCondition`, manifest의 장애 대상 | C | 장애 조건 설정 형식 |
+| `FaultCondition`, `FaultKind`, `manifest.faultTargets` | C | 장애 조건 설정 형식 (확정: [`fault-condition-contract.md`](../deliverables/fault-condition-contract.md)) |
 | `SummaryMetrics` | C | 비교 화면용 결과 요약 형식 |
 | 응답 분류 표시 형식 (§4) | B | `platform/load-runner-api/` SPI (`Outcome`, `RequestKind`, `LoadScenario`) |
 
@@ -102,4 +106,11 @@ manifest의 `responseClasses`는 화면용 설명일 뿐 규칙이 아니다. �
 
 - 클라이언트 쪽 생성(`experiment-service`가 `ScenarioApi`를 부르는 코드)은 `experiment-service`를 만들 때 붙인다.
 - 비교, 녹화, 관리자, 로그인 API는 해당 마일스톤에서 더한다.
-- 계약 버전(`contractVersion`)을 올리는 규칙은 처음 깨지는 변경이 생길 때 정한다.
+- **계약 버전 규칙(확정):** `ScenarioApi`나 스키마가 호환되지 않게 바뀌면(구현할 경로 · 필수 필드 추가, 범위 축소, 응답 코드 변경 등) `contractVersion`의 minor를 올린다(이번에 0.1 → 0.2). `info.version`도 같이 올린다. 설명만 바뀌거나 선택 필드를 더하면 올리지 않는다.
+  - 올릴 때 예시 manifest(`examples/`), 샘플 서비스, `ExampleManifestTest`, 프런트엔드 목업(`mock.ts`)과 생성 타입을 같이 고친다. 시나리오 서비스는 예시 JSON을 그대로 읽으므로 따로 고칠 것이 없다.
+
+## 변경 기록
+
+- 3주차 (PR #25): 장애 경로 `PUT` · `DELETE /internal/scenario/runs/{runId}/faults`, `Manifest.faultTargets`, `FaultKind`, 오류 코드 `FAULT_INJECTION_FAILED`를 더함. 장애 값 범위를 좁히고 `faults`를 `maxItems: 1`로 둠. 근거는 [장애 조건 설정 형식](../deliverables/fault-condition-contract.md).
+- 3주차 (PR #26): 5.2 예시 manifest(`subscription-manifest.json`)를 더함.
+- 3주차: `contractVersion`을 0.2로 올림(§9). PR #25가 `ScenarioApi`에 구현할 경로를 더했기 때문이다. 세 서비스의 `DELETE faults`가 404를 돌려주던 것을 계약대로 204로 고침.

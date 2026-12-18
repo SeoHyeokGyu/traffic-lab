@@ -33,6 +33,7 @@ class ExampleManifestTest {
     try (var factory = Validation.buildDefaultValidatorFactory()) {
       assertThat(factory.getValidator().validate(manifest)).isEmpty();
     }
+    assertThat(manifest.getContractVersion()).isEqualTo("0.2");
     assertThat(manifest.getAxes())
         .allSatisfy(
             axis ->
