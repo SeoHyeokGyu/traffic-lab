@@ -1,0 +1,12 @@
+spring:
+  application:
+    name: subscription-service
+  config:
+    # optional: 을 붙이지 않는다. Config 를 못 받으면 떠서는 안 된다.
+    import: configserver:http://config-server:8888
+  cloud:
+    config:
+      fail-fast: true
+  threads:
+    virtual:
+      enabled: true
