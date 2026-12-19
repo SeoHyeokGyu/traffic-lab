@@ -143,13 +143,47 @@ class ExperimentOrchestratorTest {
     ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
 
     UUID runId = createRun(orchestrator, ticketingRequest(List.of(errorRateFault(0)), 0, 30));
+    // 부하 시작 응답을 받고 상태 확인 반복에 들어간 뒤에 종료한다.
     awaitState(orchestrator, runId, RunState.RUNNING);
+    awaitRequest("GET status");
     long deletesBefore = server.requests().stream().filter("DELETE faults"::equals).count();
 
     orchestrator.stop();
 
     // 종료 상태로 끝나므로 다음 기동은 이 실험을 정리하지 않는다. 그래서 종료 때 부하 · 장애를 정리해야 한다.
+    assertShutdownCleanedUp(orchestrator, runId, deletesBefore);
+  }
+
+  @Test
+  void shutdownDuringBlockingHttpCallStillStopsLoadAndClearsFault() throws Exception {
+    // 인터럽트가 HTTP 호출(load-runner start) 중에 닿으면 InterruptedException 이 아니라 RestClientException 으로 나오고
+    // 인터럽트 표시만 남는다. 그 표시가 남은 채 정리하면 stop · DELETE faults 가 보내지지도 않고 실패한다.
+    server =
+        new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST)
+            .endConditionMet(false)
+            .delay("/start", 2_000);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of(errorRateFault(0)), 0, 30));
+    awaitRequest("POST start");
+    long deletesBefore = server.requests().stream().filter("DELETE faults"::equals).count();
+
+    orchestrator.stop();
+
+    assertShutdownCleanedUp(orchestrator, runId, deletesBefore);
+    RunDetail detail = orchestrator.getRun(runId).orElseThrow();
+    assertThat(detail.getState()).isEqualTo(RunState.FAILED);
+    assertThat(detail.getEndReason().getMessage()).contains("종료");
+    assertThat(server.requests()).doesNotContain("POST reset");
+  }
+
+  private void assertShutdownCleanedUp(
+      ExperimentOrchestrator orchestrator, UUID runId, long deletesBefore) {
     assertThat(orchestrator.isTerminal(runId)).isTrue();
+    assertThat(store.findAll())
+        .filteredOn(d -> d.getRunId().equals(runId))
+        .singleElement()
+        .satisfies(d -> assertThat(RunTracker.isTerminal(d.getState())).isTrue());
     assertThat(server.requests()).contains("POST stop");
     assertThat(server.requests().stream().filter("DELETE faults"::equals).count())
         .isGreaterThan(deletesBefore);
