@@ -18,6 +18,7 @@ import lab.traffic.experiment.RunStore.RunTransition;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.junit.jupiter.Container;
@@ -25,8 +26,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Flyway 마이그레이션과 JdbcRunStore 를 실제 PostgreSQL 에 돌린다. Docker 가 없으면 건너뛴다. */
-@Testcontainers(disabledWithoutDocker = true)
+/** Flyway 마이그레이션과 JdbcRunStore 를 실제 PostgreSQL 에 돌린다. 로컬에서 Docker 가 없으면 건너뛴다(DockerCheck). */
+@Testcontainers
+@EnabledIf("lab.traffic.experiment.DockerCheck#enabled")
 class JdbcRunStoreTest {
 
   @Container

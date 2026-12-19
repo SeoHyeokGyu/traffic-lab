@@ -14,7 +14,7 @@ dependencies {
     implementation("org.springframework.cloud:spring-cloud-starter-config")
     runtimeOnly("org.postgresql:postgresql")
 
-    // Docker 가 없으면 PostgreSQL 이 필요한 테스트(JdbcRunStoreTest, ExperimentServiceApplicationTest)는 건너뛴다. CI 에서는 돈다.
+    // PostgreSQL 이 필요한 테스트(JdbcRunStoreTest, ExperimentServiceApplicationTest)는 로컬에 Docker 가 없으면 건너뛰고, CI 에서는 꼭 돈다(DockerCheck).
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")

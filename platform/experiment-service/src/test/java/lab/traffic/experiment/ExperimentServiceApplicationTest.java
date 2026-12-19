@@ -3,6 +3,7 @@ package lab.traffic.experiment;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -11,8 +12,9 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** 실제 PostgreSQL 로 컨텍스트가 뜨고 Flyway 가 테이블을 만드는지 본다. Docker 가 없으면 건너뛴다. */
-@Testcontainers(disabledWithoutDocker = true)
+/** 실제 PostgreSQL 로 컨텍스트가 뜨고 Flyway 가 테이블을 만드는지 본다. 로컬에서 Docker 가 없으면 건너뛴다(DockerCheck). */
+@Testcontainers
+@EnabledIf("lab.traffic.experiment.DockerCheck#enabled")
 @SpringBootTest(
     properties = {
       "spring.cloud.config.enabled=false",
