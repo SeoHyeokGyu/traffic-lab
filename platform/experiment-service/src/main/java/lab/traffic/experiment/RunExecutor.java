@@ -84,7 +84,7 @@ final class RunExecutor {
       scenarioClient.start(targetUrl, runId, Task.RESET, null);
       Optional<TaskStatus> status =
           poll(
-              () -> scenarioClient.taskStatus(targetUrl, runId, Task.RESET),
+              () -> scenarioClient.taskStatus(targetUrl, runId, Task.RESET, TaskStatus.class),
               s -> s.getState() != TaskState.RUNNING,
               properties.resetTimeout(),
               () -> {});
@@ -178,7 +178,7 @@ final class RunExecutor {
       scenarioClient.start(targetUrl, runId, Task.PREPARE, detail.getSettings());
       TaskStatus status =
           poll(
-                  () -> scenarioClient.taskStatus(targetUrl, runId, Task.PREPARE),
+                  () -> scenarioClient.taskStatus(targetUrl, runId, Task.PREPARE, TaskStatus.class),
                   s -> s.getState() != TaskState.RUNNING,
                   properties.prepareTimeout(),
                   this::checkpoint)
@@ -250,7 +250,9 @@ final class RunExecutor {
       scenarioClient.start(targetUrl, runId, Task.POSTPROCESS, null);
       TaskStatus status =
           poll(
-                  () -> scenarioClient.taskStatus(targetUrl, runId, Task.POSTPROCESS),
+                  () ->
+                      scenarioClient.taskStatus(
+                          targetUrl, runId, Task.POSTPROCESS, TaskStatus.class),
                   s -> s.getState() != TaskState.RUNNING,
                   timeout,
                   this::checkpoint)
@@ -295,7 +297,8 @@ final class RunExecutor {
       scenarioClient.start(targetUrl, runId, Task.VERIFY, null);
       VerifyStatus status =
           poll(
-                  () -> scenarioClient.verifyStatus(targetUrl, runId),
+                  () ->
+                      scenarioClient.taskStatus(targetUrl, runId, Task.VERIFY, VerifyStatus.class),
                   s -> s.getState() != TaskState.RUNNING,
                   properties.verifyTimeout(),
                   this::checkpoint)

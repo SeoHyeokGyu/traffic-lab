@@ -26,15 +26,6 @@ eureka:
     service-url:
       defaultZone: ${EUREKA_URL:http://discovery-server:8761/eureka/}
 
-# 시간 값의 뜻은 ExperimentProperties 주석에 있다. 아래는 기본값이다.
+# 제한 시간 · 조회 간격(experiment.*-timeout, poll-interval 등)의 기본값과 뜻은 ExperimentProperties 에 있다.
 experiment:
   load-runner-url: ${LOAD_RUNNER_URL:http://load-runner:8080}
-  connect-timeout: 2s
-  read-timeout: 10s
-  poll-interval: 1s
-  prepare-timeout: 2m
-  postprocess-timeout: 2m
-  running-grace: 30s
-  verify-grace: 30s
-  verify-timeout: 1m
-  reset-timeout: 1m

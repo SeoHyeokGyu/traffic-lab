@@ -1,7 +1,7 @@
 package lab.traffic.experiment;
 
+import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lab.traffic.contract.model.MetricSample;
 import lab.traffic.contract.model.RunDetail;
@@ -12,7 +12,8 @@ final class StoredRun {
 
   private final RunDetail detail;
   private final ScenarioDetail scenario;
-  private final List<MetricSample> samples = new CopyOnWriteArrayList<>();
+  // 1초마다 하나씩 쌓이고 읽기는 드물어 쓰기마다 복사하지 않는다. 읽을 때 복사한다.
+  private final List<MetricSample> samples = new ArrayList<>();
   private final AtomicBoolean cancelRequested = new AtomicBoolean();
   private final AtomicBoolean abortRequested = new AtomicBoolean();
   private final AtomicBoolean loadFinished = new AtomicBoolean();
@@ -35,8 +36,20 @@ final class StoredRun {
     return scenario;
   }
 
+  void addSample(MetricSample sample) {
+    synchronized (samples) {
+      samples.add(sample);
+    }
+  }
+
   List<MetricSample> samples() {
-    return samples;
+    synchronized (samples) {
+      return List.copyOf(samples);
+    }
+  }
+
+  boolean isTerminal() {
+    return RunTracker.isTerminal(detail.getState());
   }
 
   void requestCancel() {

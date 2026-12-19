@@ -3,8 +3,6 @@ package lab.traffic.experiment;
 import java.util.UUID;
 import lab.traffic.contract.model.FaultCondition;
 import lab.traffic.contract.model.RunStatus;
-import lab.traffic.contract.model.TaskStatus;
-import lab.traffic.contract.model.VerifyStatus;
 import org.springframework.web.client.RestClient;
 
 /** 시나리오 계약 {@code /internal/scenario/runs/{runId}/...} 호출. 기다리기와 판정은 RunExecutor 가 한다. */
@@ -38,15 +36,9 @@ final class ScenarioClient {
     request.retrieve().toBodilessEntity();
   }
 
-  TaskStatus taskStatus(String baseUrl, UUID runId, Task task) {
-    return http.get().uri(runUrl(baseUrl, runId, task.path)).retrieve().body(TaskStatus.class);
-  }
-
-  VerifyStatus verifyStatus(String baseUrl, UUID runId) {
-    return http.get()
-        .uri(runUrl(baseUrl, runId, Task.VERIFY.path))
-        .retrieve()
-        .body(VerifyStatus.class);
+  /** GET 상태 조회. 검증은 VerifyStatus, 나머지는 TaskStatus 다. */
+  <T> T taskStatus(String baseUrl, UUID runId, Task task, Class<T> type) {
+    return http.get().uri(runUrl(baseUrl, runId, task.path)).retrieve().body(type);
   }
 
   RunStatus runStatus(String baseUrl, UUID runId) {

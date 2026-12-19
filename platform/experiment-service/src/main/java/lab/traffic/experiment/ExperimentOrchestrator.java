@@ -107,14 +107,16 @@ public class ExperimentOrchestrator {
   }
 
   public RunPage listRuns(int page, int size) {
-    List<RunSummary> all =
+    List<RunDetail> all =
         tracker.all().stream()
-            .map(r -> toSummary(r.detail()))
-            .sorted(Comparator.comparing(RunSummary::getCreatedAt).reversed())
+            .map(StoredRun::detail)
+            .sorted(Comparator.comparing(RunDetail::getCreatedAt).reversed())
             .toList();
     int from = Math.min(all.size(), Math.max(0, page) * size);
     int to = Math.min(all.size(), from + size);
-    return new RunPage(all.subList(from, to), page, size, all.size());
+    List<RunSummary> items =
+        all.subList(from, to).stream().map(ExperimentOrchestrator::toSummary).toList();
+    return new RunPage(items, page, size, all.size());
   }
 
   public Optional<RunDetail> getRun(UUID runId) {
@@ -122,7 +124,7 @@ public class ExperimentOrchestrator {
   }
 
   public List<MetricSample> getRunMetrics(UUID runId) {
-    return List.copyOf(require(runId).samples());
+    return require(runId).samples();
   }
 
   /** QUEUED 는 바로 CANCELLED. PREPARING · RUNNING 은 실행 스레드가 정리한 뒤 CANCELLED 로 끝낸다. */
@@ -151,7 +153,7 @@ public class ExperimentOrchestrator {
     if (stored.isEmpty()) {
       return;
     }
-    if (!RunTracker.isTerminal(stored.get().detail().getState())) {
+    if (!stored.get().isTerminal()) {
       throw problem(HttpStatus.CONFLICT, "진행 중인 실험은 삭제할 수 없습니다.");
     }
     tracker.remove(runId);
@@ -196,7 +198,7 @@ public class ExperimentOrchestrator {
             stored -> {
               sample.setRunId(runId);
               sample.setFaultActive(stored.faultActiveAt(sample.getSecond()));
-              stored.samples().add(sample);
+              stored.addSample(sample);
               sseHub.publishMetrics(runId, sample);
             });
   }
@@ -213,7 +215,7 @@ public class ExperimentOrchestrator {
   }
 
   public boolean isTerminal(UUID runId) {
-    return tracker.find(runId).map(r -> RunTracker.isTerminal(r.detail().getState())).orElse(true);
+    return tracker.find(runId).map(StoredRun::isTerminal).orElse(true);
   }
 
   private void processQueue(List<RunDetail> abandoned) {
@@ -229,7 +231,7 @@ public class ExperimentOrchestrator {
       try {
         UUID runId = queue.take();
         Optional<StoredRun> stored = tracker.find(runId);
-        if (stored.isPresent() && !RunTracker.isTerminal(stored.get().detail().getState())) {
+        if (stored.isPresent() && !stored.get().isTerminal()) {
           executor.execute(stored.get());
         }
       } catch (InterruptedException e) {
