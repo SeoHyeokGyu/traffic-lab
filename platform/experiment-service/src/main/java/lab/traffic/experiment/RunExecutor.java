@@ -209,6 +209,7 @@ final class RunExecutor {
      */
     void run() throws InterruptedException {
       RunEnded outcome = RunEnded.failed(failureCode(detail.getState()), "실행이 예기치 않게 중단되었습니다.");
+      boolean interrupted = false;
       try {
         prepare();
         runLoad();
@@ -218,8 +219,9 @@ final class RunExecutor {
       } catch (RunEnded ended) {
         outcome = ended;
       } catch (InterruptedException e) {
-        // 서비스 종료. 종료 상태는 남기고 reset 은 기다리지 않는다(다음 prepare 가 한 번 더 지운다, 계약 §2).
-        Thread.currentThread().interrupt();
+        // 서비스 종료. 종료 상태로 남기면 다음 기동이 이 실험을 정리하지 않으므로 부하 중지 · 장애 해제는 지금 한다. 인터럽트 표시를 되살리면
+        // HTTP 호출이 바로 실패하므로 정리와 종료 상태 저장 뒤에 되살린다. reset 은 기다리지 않는다(다음 prepare 가 한 번 더 지운다, 계약 §2).
+        interrupted = true;
         outcome = RunEnded.failed(failureCode(detail.getState()), "experiment-service 가 종료되었습니다.");
         throw e;
       } catch (Exception e) {
@@ -230,7 +232,9 @@ final class RunExecutor {
           cleanUp();
         } finally {
           tracker.finish(run, outcome.state(), outcome.reason());
-          if (!Thread.currentThread().isInterrupted()) {
+          if (interrupted) {
+            Thread.currentThread().interrupt();
+          } else {
             reset(targetUrl, runId);
           }
         }

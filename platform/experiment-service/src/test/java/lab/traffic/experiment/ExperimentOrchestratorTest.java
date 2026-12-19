@@ -138,6 +138,24 @@ class ExperimentOrchestratorTest {
   }
 
   @Test
+  void shutdownDuringRunningStopsLoadAndClearsFault() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).endConditionMet(false);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of(errorRateFault(0)), 0, 30));
+    awaitState(orchestrator, runId, RunState.RUNNING);
+    long deletesBefore = server.requests().stream().filter("DELETE faults"::equals).count();
+
+    orchestrator.stop();
+
+    // 종료 상태로 끝나므로 다음 기동은 이 실험을 정리하지 않는다. 그래서 종료 때 부하 · 장애를 정리해야 한다.
+    assertThat(orchestrator.isTerminal(runId)).isTrue();
+    assertThat(server.requests()).contains("POST stop");
+    assertThat(server.requests().stream().filter("DELETE faults"::equals).count())
+        .isGreaterThan(deletesBefore);
+  }
+
+  @Test
   void prepareFailureClearsFaultsAndResets() throws Exception {
     server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
     server.taskStates("prepare", "FAILED");
@@ -318,8 +336,8 @@ class ExperimentOrchestratorTest {
     UUID runId = createRun(orchestrator, ticketingRequest(List.of(errorRateFault(1)), 0, 5));
 
     awaitRequest("PUT faults");
-    // 서버가 PUT 을 받은 뒤 실행 스레드가 적용 시각을 남기기까지 틈이 있다. 실제 load-runner 는 3초 지표를 3초 뒤에 보낸다.
-    Thread.sleep(200);
+    // 서버가 PUT 을 받은 뒤 실행 스레드가 적용 시각을 남기기까지 틈이 있다. 실행 스레드는 적용 시각을 남긴 뒤 다음 GET status 를 보낸다.
+    awaitRequestAfter("GET status", "PUT faults");
     orchestrator.acceptLoadRunnerMetrics(runId, sample(runId, 3, 10, 5.0, 5.0, 5.0));
     orchestrator.markLoadRunnerComplete(runId);
 
@@ -769,6 +787,20 @@ class ExperimentOrchestratorTest {
     }
     assertThat(server.requests().stream().filter(request::equals).count())
         .isGreaterThanOrEqualTo(count);
+  }
+
+  private void awaitRequestAfter(String request, String earlier) throws InterruptedException {
+    long deadline = System.nanoTime() + WAIT.toNanos();
+    while (!requestedAfter(request, earlier) && System.nanoTime() < deadline) {
+      Thread.sleep(5);
+    }
+    assertThat(requestedAfter(request, earlier)).as("%s after %s", request, earlier).isTrue();
+  }
+
+  private boolean requestedAfter(String request, String earlier) {
+    List<String> requests = server.requests();
+    int from = requests.indexOf(earlier);
+    return from >= 0 && requests.subList(from + 1, requests.size()).contains(request);
   }
 
   private void awaitRequest(String request) throws InterruptedException {
