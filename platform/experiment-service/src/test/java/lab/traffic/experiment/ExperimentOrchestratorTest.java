@@ -98,7 +98,58 @@ class ExperimentOrchestratorTest {
     RunDetail detail = awaitTerminal(orchestrator, runId);
     assertThat(detail.getState()).isEqualTo(RunState.CANCELLED);
     awaitRequest("POST reset");
-    assertThat(server.requests()).contains("POST stop", "DELETE faults");
+    // 하나는 cancelRun 이 바로, 하나는 실행 스레드의 정리 단계가 보낸다.
+    awaitCount("POST stop", 2);
+    assertThat(server.requests()).contains("DELETE faults");
+  }
+
+  @Test
+  void killSwitchDuringPreparingAbortsRunAndCleansUp() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    server.taskStates("prepare", "RUNNING");
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+    awaitRequest("GET prepare");
+    orchestrator.engageKillSwitch();
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.ABORTED);
+    assertThat(detail.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.KILL_SWITCH);
+    awaitRequest("POST reset");
+    assertThat(server.requests()).contains("DELETE faults").doesNotContain("POST start");
+  }
+
+  @Test
+  void killSwitchDuringRunningStopsLoadAndAbortsRun() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).endConditionMet(false);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of(errorRateFault(0)), 0, 5));
+    awaitState(orchestrator, runId, RunState.RUNNING);
+    orchestrator.engageKillSwitch();
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.ABORTED);
+    assertThat(detail.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.KILL_SWITCH);
+    awaitRequest("POST reset");
+    awaitCount("POST stop", 2);
+    assertThat(server.requests()).contains("DELETE faults");
+  }
+
+  @Test
+  void prepareFailureClearsFaultsAndResets() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    server.taskStates("prepare", "FAILED");
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.FAILED);
+    assertThat(detail.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.PREPARE_FAILED);
+    awaitRequest("POST reset");
+    assertThat(server.requests()).contains("DELETE faults");
   }
 
   @Test
@@ -324,6 +375,8 @@ class ExperimentOrchestratorTest {
     assertThat(detail.getState()).isEqualTo(RunState.ABORTED);
     assertThat(detail.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.KILL_SWITCH);
     awaitRequest("POST reset");
+    // 하나는 VERIFYING 에 들어갈 때, 하나는 정리 단계가 보낸다.
+    awaitCount("DELETE faults", 2);
   }
 
   @Test
@@ -350,6 +403,8 @@ class ExperimentOrchestratorTest {
     RunDetail detail = awaitTerminal(orchestrator, runId);
     assertThat(detail.getState()).isEqualTo(RunState.FAILED);
     assertThat(detail.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.VERIFY_ERROR);
+    awaitRequest("POST reset");
+    awaitCount("DELETE faults", 2);
   }
 
   @Test
