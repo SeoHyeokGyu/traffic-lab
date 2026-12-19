@@ -1,0 +1,40 @@
+package lab.traffic.experiment;
+
+import java.time.Duration;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+
+/**
+ * experiment-service 의 외부 호출 · 상태 흐름 시간 설정. 계약(scenario-contract.md §2)은 상태 조회를 1초마다 한다.
+ *
+ * @param loadRunnerUrl load-runner 제어 API 주소 (control 네트워크)
+ * @param connectTimeout 대상 서비스 · load-runner 연결 제한 시간
+ * @param readTimeout 대상 서비스 · load-runner 응답 제한 시간
+ * @param pollInterval prepare · status · postprocess · verify · reset 상태 조회 간격
+ * @param prepareTimeout PREPARING 데이터 준비 제한 시간
+ * @param postprocessTimeout 시나리오 설정에 후처리 제한 시간이 없을 때 쓰는 값
+ * @param runningGrace RUNNING 제한 시간 = 부하 시간(rampSeconds + holdSeconds) + 이 값
+ * @param verifyGrace VERIFYING 에서 장애를 해제한 뒤 진행 중인 처리를 기다리는 시간(기능 명세 §4.2)
+ * @param verifyTimeout 정합성 검증 제한 시간
+ * @param resetTimeout 종료 뒤 데이터 정리(reset) 대기 제한 시간
+ */
+@ConfigurationProperties("experiment")
+public record ExperimentProperties(
+    @DefaultValue("http://load-runner:8080") String loadRunnerUrl,
+    @DefaultValue("2s") Duration connectTimeout,
+    @DefaultValue("10s") Duration readTimeout,
+    @DefaultValue("1s") Duration pollInterval,
+    @DefaultValue("2m") Duration prepareTimeout,
+    @DefaultValue("2m") Duration postprocessTimeout,
+    @DefaultValue("30s") Duration runningGrace,
+    @DefaultValue("30s") Duration verifyGrace,
+    @DefaultValue("1m") Duration verifyTimeout,
+    @DefaultValue("1m") Duration resetTimeout) {
+
+  public ExperimentProperties {
+    loadRunnerUrl =
+        loadRunnerUrl.endsWith("/")
+            ? loadRunnerUrl.substring(0, loadRunnerUrl.length() - 1)
+            : loadRunnerUrl;
+  }
+}

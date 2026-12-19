@@ -3,134 +3,397 @@ package lab.traffic.experiment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
-import com.sun.net.httpserver.HttpServer;
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
 import lab.traffic.contract.model.CreateRunsRequest;
+import lab.traffic.contract.model.EndReason;
+import lab.traffic.contract.model.FaultCondition;
+import lab.traffic.contract.model.FaultKind;
+import lab.traffic.contract.model.LatencyPercentiles;
 import lab.traffic.contract.model.LoadMode;
 import lab.traffic.contract.model.LoadSettings;
 import lab.traffic.contract.model.LoadShape;
+import lab.traffic.contract.model.MetricSample;
+import lab.traffic.contract.model.OutcomeCounts;
+import lab.traffic.contract.model.Phase;
+import lab.traffic.contract.model.RunDetail;
 import lab.traffic.contract.model.RunSettings;
 import lab.traffic.contract.model.RunState;
 import lab.traffic.contract.model.StrategySelection;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.cloud.client.discovery.DiscoveryClient;
 
 class ExperimentOrchestratorTest {
 
-  @Test
-  void executesFullScenarioLifecycleAgainstTargetAndLoadRunner() throws Exception {
-    String manifestJson =
-        Files.readString(
-            Path.of("../scenario-contract/src/main/openapi/examples/subscription-manifest.json"));
-    AtomicBoolean resetCalled = new AtomicBoolean(false);
+  private static final Duration WAIT = Duration.ofSeconds(8);
 
-    HttpServer server = HttpServer.create(new InetSocketAddress(0), 0);
-    server.createContext(
-        "/internal/scenario/manifest", exchange -> respondJson(exchange, 200, manifestJson));
-    server.createContext(
-        "/internal/scenario/runs/",
-        exchange -> {
-          String path = exchange.getRequestURI().getPath();
-          if (path.endsWith("/prepare")
-              || path.endsWith("/postprocess")
-              || path.endsWith("/verify")) {
-            if ("POST".equals(exchange.getRequestMethod())) {
-              respondJson(
-                  exchange,
-                  202,
-                  "{\"runId\":\""
-                      + UUID.randomUUID()
-                      + "\",\"state\":\"SUCCEEDED\",\"progress\":1.0}");
-            } else if (path.endsWith("/verify")) {
-              respondJson(
-                  exchange,
-                  200,
-                  "{\"runId\":\""
-                      + UUID.randomUUID()
-                      + "\",\"state\":\"SUCCEEDED\",\"result\":{\"passed\":true,\"checks\":[],\"mismatches\":[],\"mismatchesTruncated\":false}}");
-            } else {
-              respondJson(
-                  exchange,
-                  200,
-                  "{\"runId\":\""
-                      + UUID.randomUUID()
-                      + "\",\"state\":\"SUCCEEDED\",\"progress\":1.0}");
-            }
-            return;
-          }
-          if (path.endsWith("/status")) {
-            respondJson(
-                exchange,
-                200,
-                "{\"runId\":\"" + UUID.randomUUID() + "\",\"endConditionMet\":true}");
-            return;
-          }
-          if (path.endsWith("/reset")) {
-            resetCalled.set(true);
-            respondJson(
-                exchange,
-                200,
-                "{\"runId\":\""
-                    + UUID.randomUUID()
-                    + "\",\"state\":\"SUCCEEDED\",\"progress\":1.0}");
-            return;
-          }
-          respondJson(exchange, 404, "{}");
-        });
-    server.createContext(
-        "/control/runs/", exchange -> respondJson(exchange, 202, "{\"running\":true}"));
-    server.start();
+  private FakeScenarioServer server;
 
-    try {
-      String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
-      @SuppressWarnings("unchecked")
-      ObjectProvider<DiscoveryClient> provider = mock(ObjectProvider.class);
-      ScenarioRegistryService registry = new ScenarioRegistryService(provider, baseUrl, "", "");
-      RunSseHub sseHub = new RunSseHub();
-      ExperimentOrchestrator orchestrator = new ExperimentOrchestrator(registry, sseHub, baseUrl);
-
-      CreateRunsRequest request =
-          new CreateRunsRequest(
-              "subscription",
-              new RunSettings(
-                  "2026-12-13.1",
-                  new StrategySelection("intake", "direct-db"),
-                  Map.of(),
-                  new LoadSettings(LoadMode.FIXED_RATE, LoadShape.DEADLINE_SURGE, 10, 0, 10)),
-              1);
-
-      var batch = orchestrator.createRuns(request);
-      UUID runId = batch.getRuns().getFirst().getRunId();
-
-      long deadline = System.currentTimeMillis() + 8000;
-      while (!orchestrator.isTerminal(runId) && System.currentTimeMillis() < deadline) {
-        Thread.sleep(50);
-      }
-
-      var detail = orchestrator.getRun(runId).orElseThrow();
-      assertThat(detail.getState()).isEqualTo(RunState.COMPLETED);
-      assertThat(detail.getVerification()).isNotNull();
-      assertThat(detail.getVerification().getPassed()).isTrue();
-      assertThat(resetCalled.get()).isTrue();
-    } finally {
-      server.stop(0);
+  @AfterEach
+  void tearDown() {
+    if (server != null) {
+      server.close();
     }
   }
 
-  private static void respondJson(
-      com.sun.net.httpserver.HttpExchange exchange, int status, String json) throws IOException {
-    byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
-    exchange.getResponseHeaders().add("Content-Type", "application/json");
-    exchange.sendResponseHeaders(status, bytes.length);
-    exchange.getResponseBody().write(bytes);
-    exchange.close();
+  @Test
+  void executesFullScenarioLifecycleAgainstTargetAndLoadRunner() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.SUBSCRIPTION_MANIFEST);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, subscriptionRequest(Map.of()));
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.COMPLETED);
+    assertThat(detail.getVerification()).isNotNull();
+    assertThat(detail.getVerification().getPassed()).isTrue();
+    assertThat(server.requests()).contains("POST postprocess", "POST verify", "POST reset");
+  }
+
+  @Test
+  void cancelDuringPreparingEndsCancelledAndCleansUp() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    server.taskStates("prepare", "RUNNING");
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+    awaitState(orchestrator, runId, RunState.PREPARING);
+    awaitRequest("GET prepare");
+    orchestrator.cancelRun(runId);
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.CANCELLED);
+    assertThat(detail.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.CANCELLED_BY_USER);
+    awaitRequest("POST reset");
+    assertThat(server.requests()).contains("DELETE faults").doesNotContain("POST start");
+  }
+
+  @Test
+  void cancelDuringRunningStopsLoadAndEndsCancelled() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).endConditionMet(false);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+    awaitState(orchestrator, runId, RunState.RUNNING);
+    orchestrator.cancelRun(runId);
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.CANCELLED);
+    awaitRequest("POST reset");
+    assertThat(server.requests()).contains("POST stop", "DELETE faults");
+  }
+
+  @Test
+  void runningPastDurationPlusGraceEndsFailed() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).endConditionMet(false);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    // 부하 1초 + 유예 0.3초가 지나도 load-runner 가 complete 를 보내지 않는다.
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.FAILED);
+    assertThat(detail.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.LOAD_ERROR);
+    assertThat(server.requests()).contains("POST stop");
+  }
+
+  @Test
+  void unresponsiveTargetTimesOutInsteadOfHanging() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).delay("/prepare", 5_000);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.FAILED);
+    assertThat(detail.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.PREPARE_FAILED);
+  }
+
+  @Test
+  void postprocessPastScenarioTimeoutEndsFailed() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.SUBSCRIPTION_MANIFEST);
+    server.taskStates("postprocess", "RUNNING");
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId =
+        createRun(orchestrator, subscriptionRequest(Map.of("postprocessTimeoutSeconds", 1)));
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.FAILED);
+    assertThat(detail.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.POSTPROCESS_TIMEOUT);
+  }
+
+  @Test
+  void waitsForResetBeforeStartingNextRun() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    server.taskStates("reset", "RUNNING", "RUNNING", "SUCCEEDED");
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    var batch = orchestrator.createRuns(ticketingRequest(List.of()).repeat(2));
+    UUID second = batch.getRuns().get(1).getRunId();
+    awaitTerminal(orchestrator, second);
+
+    List<String> requests = server.requests();
+    int secondPrepare = requests.lastIndexOf("POST prepare");
+    long resetPollsBefore =
+        requests.subList(0, secondPrepare).stream().filter("GET reset"::equals).count();
+    assertThat(resetPollsBefore).isGreaterThanOrEqualTo(3);
+  }
+
+  @Test
+  void appliesFaultAtEndOfPreparingAndClearsItBeforeVerify() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of(errorRateFault(0))));
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.COMPLETED);
+    List<String> requests = server.requests();
+    assertThat(requests.indexOf("PUT faults")).isBetween(0, requests.indexOf("POST start"));
+    assertThat(requests.indexOf("DELETE faults"))
+        .isGreaterThan(requests.indexOf("POST start"))
+        .isLessThan(requests.indexOf("POST verify"));
+  }
+
+  @Test
+  void appliesScheduledFaultDuringRunningAndMarksSamplesFaultActive() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).endConditionMet(false);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of(errorRateFault(1)), 0, 5));
+
+    awaitRequest("PUT faults");
+    orchestrator.acceptLoadRunnerMetrics(runId, sample(runId, 3, 10, 5.0, 5.0, 5.0));
+    orchestrator.markLoadRunnerComplete(runId);
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.COMPLETED);
+    assertThat(orchestrator.getRunMetrics(runId).getFirst().getFaultActive()).isTrue();
+    List<String> requests = server.requests();
+    assertThat(requests.indexOf("PUT faults")).isGreaterThan(requests.indexOf("POST start"));
+    assertThat(requests).contains("DELETE faults");
+  }
+
+  @Test
+  void faultKindWithoutInjectorFailsInsteadOfRunningWithoutFault() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+    FaultCondition latency =
+        new FaultCondition(FaultKind.LATENCY, "payment-api", 0).latencyMillis(100);
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of(latency)));
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.FAILED);
+    assertThat(detail.getEndReason().getCode())
+        .isEqualTo(EndReason.CodeEnum.FAULT_INJECTION_FAILED);
+    assertThat(server.requests()).doesNotContain("POST start").contains("DELETE faults");
+  }
+
+  @Test
+  void faultApplyErrorEndsFailedWithFaultInjectionFailed() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).faultPutStatus(404);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of(errorRateFault(0))));
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.FAILED);
+    assertThat(detail.getEndReason().getCode())
+        .isEqualTo(EndReason.CodeEnum.FAULT_INJECTION_FAILED);
+  }
+
+  @Test
+  void killSwitchDuringVerifyingAbortsRun() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    server.taskStates("verify", "RUNNING");
+    ExperimentOrchestrator orchestrator =
+        newOrchestrator(fastProperties().withVerifyTimeout(Duration.ofSeconds(30)));
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+    awaitState(orchestrator, runId, RunState.VERIFYING);
+    orchestrator.engageKillSwitch();
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.ABORTED);
+    assertThat(detail.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.KILL_SWITCH);
+    awaitRequest("POST reset");
+  }
+
+  @Test
+  void verifyTimeoutEndsFailedWithVerifyError() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    server.taskStates("verify", "RUNNING");
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.FAILED);
+    assertThat(detail.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.VERIFY_ERROR);
+  }
+
+  @Test
+  void verifyTaskFailureEndsFailedWithVerifyError() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    server.taskStates("verify", "FAILED");
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.FAILED);
+    assertThat(detail.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.VERIFY_ERROR);
+  }
+
+  @Test
+  void summaryLatencyWeighsWindowsByRequestCount() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).endConditionMet(false);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of(), 0, 5));
+
+    awaitRequest("POST start");
+    // 1,000건이 100ms, 10건이 1,000ms. 합친 분포의 p50 · p99 는 100ms 다.
+    orchestrator.acceptLoadRunnerMetrics(runId, sample(runId, 1, 1000, 100.0, 100.0, 100.0));
+    orchestrator.acceptLoadRunnerMetrics(runId, sample(runId, 2, 10, 1000.0, 1000.0, 1000.0));
+    orchestrator.markLoadRunnerComplete(runId);
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    LatencyPercentiles latency = detail.getSummary().getLatencyMillis();
+    assertThat(latency.getP50()).isEqualTo(100.0);
+    assertThat(latency.getP95()).isEqualTo(100.0);
+    assertThat(latency.getP99()).isEqualTo(100.0);
+  }
+
+  // --- helpers ---
+
+  static TestProperties fastProperties() {
+    return new TestProperties();
+  }
+
+  /** 테스트가 몇 초 안에 끝나도록 시간 설정을 줄인 값. */
+  record TestProperties(Duration verifyTimeout) {
+    TestProperties() {
+      this(Duration.ofMillis(400));
+    }
+
+    TestProperties withVerifyTimeout(Duration value) {
+      return new TestProperties(value);
+    }
+
+    ExperimentProperties build(String loadRunnerUrl) {
+      return new ExperimentProperties(
+          loadRunnerUrl,
+          Duration.ofMillis(500),
+          Duration.ofMillis(800),
+          Duration.ofMillis(20),
+          Duration.ofSeconds(2),
+          Duration.ofSeconds(2),
+          Duration.ofMillis(300),
+          Duration.ZERO,
+          verifyTimeout,
+          Duration.ofSeconds(2));
+    }
+  }
+
+  private ExperimentOrchestrator newOrchestrator(TestProperties testProperties) {
+    ExperimentProperties properties = testProperties.build(server.baseUrl());
+    var http = ExperimentHttpConfig.restClient(properties);
+    @SuppressWarnings("unchecked")
+    ObjectProvider<DiscoveryClient> provider = mock(ObjectProvider.class);
+    String url = server.baseUrl();
+    ScenarioRegistryService registry = new ScenarioRegistryService(provider, http, url, url, "");
+    return new ExperimentOrchestrator(registry, new RunSseHub(), properties, http);
+  }
+
+  private static UUID createRun(ExperimentOrchestrator orchestrator, CreateRunsRequest request) {
+    return orchestrator.createRuns(request).getRuns().getFirst().getRunId();
+  }
+
+  private static CreateRunsRequest ticketingRequest(List<FaultCondition> faults) {
+    return ticketingRequest(faults, 0, 1);
+  }
+
+  private static CreateRunsRequest ticketingRequest(
+      List<FaultCondition> faults, int rampSeconds, int holdSeconds) {
+    return new CreateRunsRequest(
+            "ticketing",
+            new RunSettings(
+                "2026-12-05.2",
+                new StrategySelection("seat-hold", "no-lock"),
+                Map.of(),
+                new LoadSettings(
+                    LoadMode.FIXED_RATE, LoadShape.RAMP_HOLD, 10, rampSeconds, holdSeconds)),
+            1)
+        .faults(faults);
+  }
+
+  private static CreateRunsRequest subscriptionRequest(Map<String, Object> settings) {
+    return new CreateRunsRequest(
+        "subscription",
+        new RunSettings(
+            "2026-12-13.1",
+            new StrategySelection("intake", "direct-db"),
+            settings,
+            new LoadSettings(LoadMode.FIXED_RATE, LoadShape.DEADLINE_SURGE, 10, 0, 10)),
+        1);
+  }
+
+  private static FaultCondition errorRateFault(int startAtSecond) {
+    return new FaultCondition(FaultKind.ERROR_RATE, "payment-api", startAtSecond)
+        .errorRatePercent(50);
+  }
+
+  private static MetricSample sample(
+      UUID runId, int second, int success, double p50, double p95, double p99) {
+    return new MetricSample(
+        runId,
+        second,
+        Phase.HOLD,
+        false,
+        new OutcomeCounts(success, 0, 0, 0),
+        (double) success,
+        (double) success,
+        new LatencyPercentiles().p50(p50).p95(p95).p99(p99),
+        0.0,
+        0.0,
+        0.0,
+        10,
+        Map.of());
+  }
+
+  private static RunDetail awaitTerminal(ExperimentOrchestrator orchestrator, UUID runId)
+      throws InterruptedException {
+    long deadline = System.nanoTime() + WAIT.toNanos();
+    while (!orchestrator.isTerminal(runId) && System.nanoTime() < deadline) {
+      Thread.sleep(20);
+    }
+    RunDetail detail = orchestrator.getRun(runId).orElseThrow();
+    assertThat(orchestrator.isTerminal(runId))
+        .as("run should be terminal, state=%s", detail.getState())
+        .isTrue();
+    return detail;
+  }
+
+  private static void awaitState(ExperimentOrchestrator orchestrator, UUID runId, RunState state)
+      throws InterruptedException {
+    long deadline = System.nanoTime() + WAIT.toNanos();
+    while (orchestrator.getRun(runId).orElseThrow().getState() != state
+        && System.nanoTime() < deadline) {
+      Thread.sleep(5);
+    }
+    assertThat(orchestrator.getRun(runId).orElseThrow().getState()).isEqualTo(state);
+  }
+
+  private void awaitRequest(String request) throws InterruptedException {
+    long deadline = System.nanoTime() + WAIT.toNanos();
+    while (!server.received(request) && System.nanoTime() < deadline) {
+      Thread.sleep(5);
+    }
+    assertThat(server.requests()).contains(request);
   }
 }

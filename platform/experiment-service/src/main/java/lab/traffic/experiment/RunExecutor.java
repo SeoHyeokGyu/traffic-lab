@@ -1,0 +1,412 @@
+package lab.traffic.experiment;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+import lab.traffic.contract.model.EndReason;
+import lab.traffic.contract.model.EndReason.CodeEnum;
+import lab.traffic.contract.model.FaultCondition;
+import lab.traffic.contract.model.FaultKind;
+import lab.traffic.contract.model.RunDetail;
+import lab.traffic.contract.model.RunState;
+import lab.traffic.contract.model.RunStatus;
+import lab.traffic.contract.model.ScenarioDetail;
+import lab.traffic.contract.model.SettingDefinition;
+import lab.traffic.contract.model.TaskState;
+import lab.traffic.contract.model.TaskStatus;
+import lab.traffic.contract.model.VerifyStatus;
+import lab.traffic.experiment.ScenarioClient.Task;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.web.client.RestClientException;
+
+/**
+ * 실험 하나를 PREPARING → RUNNING → VERIFYING → 종료까지 진행한다(기능 명세 §4.2, scenario-contract.md §2).
+ *
+ * <p>어느 단계에서 끝나든 부하 중지 · 장애 해제 · 지표 요약을 한 뒤 종료 상태로 옮기고, 그다음 reset 이 끝나기를(제한 시간까지) 기다린다. 대기열 작업 스레드는
+ * 이 메서드가 돌아온 뒤에 다음 실험을 꺼내므로 다음 prepare 는 앞 실험의 reset 뒤에 온다.
+ */
+@Slf4j
+final class RunExecutor {
+
+  private final RunTracker tracker;
+  private final ScenarioRegistryService scenarioRegistry;
+  private final ScenarioClient scenarioClient;
+  private final LoadRunnerClient loadRunner;
+  private final ExperimentProperties properties;
+
+  RunExecutor(
+      RunTracker tracker,
+      ScenarioRegistryService scenarioRegistry,
+      ScenarioClient scenarioClient,
+      LoadRunnerClient loadRunner,
+      ExperimentProperties properties) {
+    this.tracker = tracker;
+    this.scenarioRegistry = scenarioRegistry;
+    this.scenarioClient = scenarioClient;
+    this.loadRunner = loadRunner;
+    this.properties = properties;
+  }
+
+  void execute(StoredRun run) throws InterruptedException {
+    RunDetail detail = run.detail();
+    String targetUrl = scenarioRegistry.resolveServiceBaseUrl(detail.getScenarioId()).orElse(null);
+    if (targetUrl == null) {
+      tracker.finish(
+          run,
+          RunState.FAILED,
+          new EndReason(CodeEnum.TARGET_UNAVAILABLE).message("대상 서비스 주소를 찾을 수 없습니다."));
+      return;
+    }
+    if (!tracker.advance(run, RunState.PREPARING)) {
+      return;
+    }
+    new Execution(run, targetUrl).run();
+  }
+
+  /** 서비스가 다시 뜰 때 끝나지 않은 채 남은 실험의 부하 · 장애 · 데이터를 정리한다. 실패는 기록만 한다. */
+  void cleanUpAbandoned(RunDetail detail) throws InterruptedException {
+    UUID runId = detail.getRunId();
+    ignoreFailure("load-runner stop", runId, () -> loadRunner.stop(runId));
+    Optional<String> targetUrl = scenarioRegistry.resolveServiceBaseUrl(detail.getScenarioId());
+    if (targetUrl.isEmpty()) {
+      log.warn("run {}: target for {} not found, skipping cleanup", runId, detail.getScenarioId());
+      return;
+    }
+    ignoreFailure("DELETE faults", runId, () -> scenarioClient.clearFaults(targetUrl.get(), runId));
+    reset(targetUrl.get(), runId);
+  }
+
+  private void reset(String targetUrl, UUID runId) throws InterruptedException {
+    try {
+      scenarioClient.start(targetUrl, runId, Task.RESET, null);
+      Optional<TaskStatus> status =
+          poll(
+              () -> scenarioClient.taskStatus(targetUrl, runId, Task.RESET),
+              s -> s.getState() != TaskState.RUNNING,
+              properties.resetTimeout(),
+              () -> {});
+      if (status.isEmpty()) {
+        log.warn("run {}: reset did not finish within {}", runId, properties.resetTimeout());
+      } else if (status.get().getState() == TaskState.FAILED) {
+        log.warn("run {}: reset failed: {}", runId, status.get().getMessage());
+      }
+    } catch (RestClientException e) {
+      // 계약 §2: 실패하면 기록만 하고 다음 prepare 가 한 번 더 지운다.
+      log.warn("run {}: reset request failed: {}", runId, e.getMessage());
+    }
+  }
+
+  /**
+   * fetch 결과가 done 을 만족할 때까지 pollInterval 마다 다시 부른다. 제한 시간을 넘으면 빈 값. 네트워크 오류는 다시 시도한다(계약 §2 "다시 보내도
+   * 안전하다").
+   */
+  private <T> Optional<T> poll(
+      Supplier<T> fetch, Predicate<T> done, Duration timeout, Runnable checkpoint)
+      throws InterruptedException {
+    long deadline = System.nanoTime() + timeout.toNanos();
+    while (true) {
+      checkpoint.run();
+      try {
+        T value = fetch.get();
+        if (value != null && done.test(value)) {
+          return Optional.of(value);
+        }
+      } catch (RestClientException e) {
+        log.debug("poll failed, retrying: {}", e.getMessage());
+      }
+      if (System.nanoTime() >= deadline) {
+        return Optional.empty();
+      }
+      Thread.sleep(properties.pollInterval());
+    }
+  }
+
+  private static void ignoreFailure(String action, UUID runId, Runnable call) {
+    try {
+      call.run();
+    } catch (RestClientException e) {
+      log.warn("run {}: {} failed: {}", runId, action, e.getMessage());
+    }
+  }
+
+  /** 실험 하나의 실행 상태(부하 시작 여부, 장애 적용 여부). */
+  private final class Execution {
+
+    private final StoredRun run;
+    private final RunDetail detail;
+    private final UUID runId;
+    private final String targetUrl;
+    private final FaultCondition fault;
+    private boolean loadStarted;
+    private long loadStartNanos;
+    private boolean faultApplied;
+    private boolean faultCleared;
+
+    Execution(StoredRun run, String targetUrl) {
+      this.run = run;
+      this.detail = run.detail();
+      this.runId = detail.getRunId();
+      this.targetUrl = targetUrl;
+      List<FaultCondition> faults = detail.getFaults();
+      this.fault = faults == null || faults.isEmpty() ? null : faults.getFirst();
+    }
+
+    void run() throws InterruptedException {
+      RunEnded outcome;
+      try {
+        prepare();
+        runLoad();
+        postprocess();
+        verify();
+        outcome = new RunEnded(RunState.COMPLETED, CodeEnum.COMPLETED, "부하 실행 및 정합성 검증이 완료되었습니다.");
+      } catch (RunEnded ended) {
+        outcome = ended;
+      } catch (RuntimeException e) {
+        log.warn("run {}: failed in {}", runId, detail.getState(), e);
+        outcome = RunEnded.failed(failureCode(detail.getState()), "실행 중 오류: " + e.getMessage());
+      }
+      cleanUp();
+      tracker.finish(run, outcome.state(), outcome.reason());
+      reset(targetUrl, runId);
+    }
+
+    private void prepare() throws InterruptedException {
+      detail.setStartedAt(java.time.OffsetDateTime.now());
+      scenarioClient.start(targetUrl, runId, Task.PREPARE, detail.getSettings());
+      TaskStatus status =
+          poll(
+                  () -> scenarioClient.taskStatus(targetUrl, runId, Task.PREPARE),
+                  s -> s.getState() != TaskState.RUNNING,
+                  properties.prepareTimeout(),
+                  this::checkpoint)
+              .orElseThrow(
+                  () ->
+                      RunEnded.failed(
+                          CodeEnum.PREPARE_FAILED,
+                          "데이터 준비가 제한 시간(" + properties.prepareTimeout() + ") 안에 끝나지 않았습니다."));
+      if (status.getState() == TaskState.FAILED) {
+        throw RunEnded.failed(CodeEnum.PREPARE_FAILED, "데이터 준비 실패: " + status.getMessage());
+      }
+      checkpoint();
+      checkFaultSupported();
+      if (fault != null && fault.getStartAtSecond() == 0) {
+        applyFault(0);
+      }
+    }
+
+    private void runLoad() throws InterruptedException {
+      tracker.advance(run, RunState.RUNNING);
+      checkpoint();
+      loadRunner.start(detail);
+      loadStarted = true;
+      loadStartNanos = System.nanoTime();
+      long deadline = loadStartNanos + loadDuration().plus(properties.runningGrace()).toNanos();
+      while (!run.loadFinished()) {
+        checkpoint();
+        updateFaultSchedule();
+        if (endConditionMet()) {
+          stopLoad();
+          return;
+        }
+        if (System.nanoTime() >= deadline) {
+          throw RunEnded.failed(
+              CodeEnum.LOAD_ERROR,
+              "부하가 설정한 시간("
+                  + loadDuration().toSeconds()
+                  + "초)과 유예 시간("
+                  + properties.runningGrace()
+                  + ") 안에 끝나지 않았습니다.");
+        }
+        Thread.sleep(properties.pollInterval());
+      }
+    }
+
+    /** load-runner 와 같은 기준이다: 최소 1초, rampSeconds + holdSeconds. */
+    private Duration loadDuration() {
+      var load = detail.getSettings().getLoad();
+      return Duration.ofSeconds(Math.max(1, load.getRampSeconds() + load.getHoldSeconds()));
+    }
+
+    private boolean endConditionMet() {
+      try {
+        RunStatus status = scenarioClient.runStatus(targetUrl, runId);
+        return status != null && Boolean.TRUE.equals(status.getEndConditionMet());
+      } catch (RestClientException e) {
+        log.debug("run {}: status poll failed: {}", runId, e.getMessage());
+        return false;
+      }
+    }
+
+    private void postprocess() throws InterruptedException {
+      ScenarioDetail scenario = run.scenario();
+      if (!Boolean.TRUE.equals(scenario.getManifest().getPostprocess().getSupported())) {
+        return;
+      }
+      checkpoint();
+      Duration timeout = postprocessTimeout(scenario);
+      scenarioClient.start(targetUrl, runId, Task.POSTPROCESS, null);
+      TaskStatus status =
+          poll(
+                  () -> scenarioClient.taskStatus(targetUrl, runId, Task.POSTPROCESS),
+                  s -> s.getState() != TaskState.RUNNING,
+                  timeout,
+                  this::checkpoint)
+              .orElseThrow(
+                  () ->
+                      RunEnded.failed(
+                          CodeEnum.POSTPROCESS_TIMEOUT,
+                          "후처리가 제한 시간(" + timeout.toSeconds() + "초) 안에 끝나지 않았습니다."));
+      if (status.getState() == TaskState.FAILED) {
+        throw RunEnded.failed(CodeEnum.LOAD_ERROR, "후처리 실패: " + status.getMessage());
+      }
+    }
+
+    /** manifest 의 timeoutSettingId 가 가리키는 설정(실험 값, 없으면 manifest 기본값). 둘 다 없으면 설정 파일 값. */
+    private Duration postprocessTimeout(ScenarioDetail scenario) {
+      String settingId = scenario.getManifest().getPostprocess().getTimeoutSettingId();
+      if (settingId == null) {
+        return properties.postprocessTimeout();
+      }
+      Object value =
+          detail.getSettings().getSettings() == null
+              ? null
+              : detail.getSettings().getSettings().get(settingId);
+      if (value == null) {
+        value =
+            scenario.getManifest().getSettings().stream()
+                .filter(s -> settingId.equals(s.getId()))
+                .map(SettingDefinition::getDefaultValue)
+                .findFirst()
+                .orElse(null);
+      }
+      return value instanceof Number seconds
+          ? Duration.ofSeconds(seconds.longValue())
+          : properties.postprocessTimeout();
+    }
+
+    private void verify() throws InterruptedException {
+      checkpoint();
+      tracker.advance(run, RunState.VERIFYING);
+      clearFault();
+      sleepInterruptibly(properties.verifyGrace());
+      scenarioClient.start(targetUrl, runId, Task.VERIFY, null);
+      VerifyStatus status =
+          poll(
+                  () -> scenarioClient.verifyStatus(targetUrl, runId),
+                  s -> s.getState() != TaskState.RUNNING,
+                  properties.verifyTimeout(),
+                  this::checkpoint)
+              .orElseThrow(
+                  () ->
+                      RunEnded.failed(
+                          CodeEnum.VERIFY_ERROR,
+                          "정합성 검증이 제한 시간(" + properties.verifyTimeout() + ") 안에 끝나지 않았습니다."));
+      if (status.getState() == TaskState.FAILED) {
+        throw RunEnded.failed(CodeEnum.VERIFY_ERROR, "정합성 검증 실패: " + status.getMessage());
+      }
+      // 검증식이 통과하지 못한 것(passed=false)은 실험 실패가 아니다. 기준선은 실패가 예상된다(manifest
+      // verificationExpectedToFail).
+      detail.setVerification(status.getResult());
+    }
+
+    private void sleepInterruptibly(Duration duration) throws InterruptedException {
+      long deadline = System.nanoTime() + duration.toNanos();
+      while (System.nanoTime() < deadline) {
+        checkpoint();
+        Thread.sleep(Math.min(properties.pollInterval().toMillis(), duration.toMillis()));
+      }
+    }
+
+    /** 킬 스위치가 취소보다 앞선다. VERIFYING 에서는 취소를 받지 않지만(API 가 409), 그 전에 들어온 취소는 여기서 처리한다. */
+    private void checkpoint() {
+      if (run.abortRequested()) {
+        throw new RunEnded(RunState.ABORTED, CodeEnum.KILL_SWITCH, "킬 스위치로 실험이 중단되었습니다.");
+      }
+      if (run.cancelRequested()) {
+        throw new RunEnded(RunState.CANCELLED, CodeEnum.CANCELLED_BY_USER, "사용자가 실험을 취소했습니다.");
+      }
+    }
+
+    /**
+     * ERROR_RATE 만 시나리오 {@code PUT faults} 로 건다. LATENCY · DISCONNECT 는 Toxiproxy 가 만드는데 장애 주입 모듈의
+     * Toxiproxy 연동이 아직 없다. 장애 없이 돈 실험이 장애 실험으로 저장되지 않게 부하 전에 실패로 끝낸다(장애 조건 설정 형식 §5).
+     */
+    private void checkFaultSupported() {
+      List<FaultCondition> faults = detail.getFaults();
+      if (faults != null && faults.size() > 1) {
+        throw RunEnded.failed(CodeEnum.FAULT_INJECTION_FAILED, "장애는 실험마다 하나까지 걸 수 있습니다.");
+      }
+      if (fault != null && fault.getKind() != FaultKind.ERROR_RATE) {
+        throw RunEnded.failed(
+            CodeEnum.FAULT_INJECTION_FAILED,
+            fault.getKind() + " 장애는 아직 적용할 수 없습니다(Toxiproxy 연동 전).");
+      }
+    }
+
+    private void updateFaultSchedule() {
+      if (fault == null) {
+        return;
+      }
+      int elapsed = (int) Duration.ofNanos(System.nanoTime() - loadStartNanos).toSeconds();
+      if (!faultApplied && elapsed >= fault.getStartAtSecond()) {
+        applyFault(elapsed);
+      }
+      Integer duration = fault.getDurationSeconds();
+      if (faultApplied
+          && !faultCleared
+          && duration != null
+          && elapsed >= fault.getStartAtSecond() + duration) {
+        clearFault();
+      }
+    }
+
+    private void applyFault(int elapsedSecond) {
+      try {
+        scenarioClient.applyFault(targetUrl, runId, fault);
+      } catch (RestClientException e) {
+        throw RunEnded.failed(CodeEnum.FAULT_INJECTION_FAILED, "장애 적용 실패: " + e.getMessage());
+      }
+      faultApplied = true;
+      run.faultApplied(elapsedSecond);
+    }
+
+    /** 적용한 장애가 없어도 부른다. 계약상 몇 번 불러도 204 다. */
+    private void clearFault() {
+      ignoreFailure("DELETE faults", runId, () -> scenarioClient.clearFaults(targetUrl, runId));
+      if (faultApplied && !faultCleared) {
+        faultCleared = true;
+        run.faultCleared(elapsedSeconds());
+      }
+    }
+
+    private int elapsedSeconds() {
+      return loadStarted
+          ? (int) Duration.ofNanos(System.nanoTime() - loadStartNanos).toSeconds()
+          : 0;
+    }
+
+    private void stopLoad() {
+      ignoreFailure("load-runner stop", runId, () -> loadRunner.stop(runId));
+    }
+
+    /** 부하 중지, 장애 해제, 그때까지의 지표 요약(§4.2 종료 상태). */
+    private void cleanUp() {
+      if (loadStarted && !run.loadFinished()) {
+        stopLoad();
+      }
+      clearFault();
+      detail.setSummary(RunSummaryCalculator.summarize(run.samples()));
+    }
+
+    private static CodeEnum failureCode(RunState state) {
+      return switch (state) {
+        case PREPARING -> CodeEnum.PREPARE_FAILED;
+        case VERIFYING -> CodeEnum.VERIFY_ERROR;
+        default -> CodeEnum.LOAD_ERROR;
+      };
+    }
+  }
+}
