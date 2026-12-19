@@ -171,6 +171,38 @@ class ExperimentOrchestratorTest {
     RunDetail detail = awaitTerminal(orchestrator, runId);
     assertThat(detail.getState()).isEqualTo(RunState.FAILED);
     assertThat(detail.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.PREPARE_FAILED);
+    // 응답 제한 시간(0.8초)을 넘긴 POST 를 준비 제한 시간(2초) 안에서 다시 보낸 뒤 끝낸다.
+    assertThat(server.requests().stream().filter("POST prepare"::equals).count())
+        .isGreaterThanOrEqualTo(2);
+  }
+
+  @Test
+  void transientTaskStartErrorsAreRetried() throws Exception {
+    server =
+        new FakeScenarioServer(FakeScenarioServer.SUBSCRIPTION_MANIFEST)
+            .fail("POST prepare", 503)
+            .fail("POST postprocess", 502)
+            .fail("POST verify", 503, 503);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, subscriptionRequest(Map.of()));
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.COMPLETED);
+  }
+
+  @Test
+  void rejectedTaskStartFailsWithoutRetrying() throws Exception {
+    server =
+        new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).fail("POST prepare", 400);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.FAILED);
+    assertThat(detail.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.PREPARE_FAILED);
+    assertThat(server.requests().stream().filter("POST prepare"::equals).count()).isEqualTo(1);
   }
 
   @Test

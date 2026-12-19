@@ -30,6 +30,8 @@ final class FakeScenarioServer implements AutoCloseable {
   private final Map<String, Deque<String>> taskStates = new ConcurrentHashMap<>();
   private final Map<String, String> defaultTaskStates = new ConcurrentHashMap<>();
   private final Map<String, Long> delayMillis = new ConcurrentHashMap<>();
+  private final Map<String, java.util.concurrent.ConcurrentLinkedDeque<Integer>> failures =
+      new ConcurrentHashMap<>();
   private final AtomicBoolean endConditionMet = new AtomicBoolean(true);
   private final AtomicLong faultPutStatus = new AtomicLong(204);
   private volatile Consumer<String> onRequest = r -> {};
@@ -85,6 +87,16 @@ final class FakeScenarioServer implements AutoCloseable {
     return this;
   }
 
+  /** "METHOD suffix" 요청에 다음 몇 번은 정한 상태 코드로 답한다(일시 오류). */
+  FakeScenarioServer fail(String request, int... statuses) {
+    var queue = new java.util.concurrent.ConcurrentLinkedDeque<Integer>();
+    for (int status : statuses) {
+      queue.add(status);
+    }
+    failures.put(request, queue);
+    return this;
+  }
+
   FakeScenarioServer onRequest(Consumer<String> listener) {
     onRequest = listener;
     return this;
@@ -106,6 +118,12 @@ final class FakeScenarioServer implements AutoCloseable {
     String task = path.substring(path.lastIndexOf('/') + 1);
     String runId = path.split("/")[4];
     applyDelay(path);
+    var failing = failures.get(request);
+    Integer failStatus = failing == null ? null : failing.pollFirst();
+    if (failStatus != null) {
+      respond(exchange, failStatus, "{}");
+      return;
+    }
     switch (task) {
       case "status" ->
           respond(

@@ -20,6 +20,8 @@ import lab.traffic.contract.model.TaskStatus;
 import lab.traffic.contract.model.VerifyStatus;
 import lab.traffic.experiment.ScenarioClient.Task;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 
 /**
@@ -30,6 +32,8 @@ import org.springframework.web.client.RestClientException;
  */
 @Slf4j
 final class RunExecutor {
+
+  private static final Duration MAX_START_BACKOFF = Duration.ofSeconds(2);
 
   private final RunTracker tracker;
   private final ScenarioRegistryService scenarioRegistry;
@@ -81,12 +85,13 @@ final class RunExecutor {
 
   private void reset(String targetUrl, UUID runId) throws InterruptedException {
     try {
-      scenarioClient.start(targetUrl, runId, Task.RESET, null);
+      long deadline = deadlineAfter(properties.resetTimeout());
+      startTask(targetUrl, runId, Task.RESET, null, deadline, () -> {});
       Optional<TaskStatus> status =
           poll(
               () -> scenarioClient.taskStatus(targetUrl, runId, Task.RESET, TaskStatus.class),
               s -> s.getState() != TaskState.RUNNING,
-              properties.resetTimeout(),
+              deadline,
               () -> {});
       if (status.isEmpty()) {
         log.warn("run {}: reset did not finish within {}", runId, properties.resetTimeout());
@@ -100,13 +105,40 @@ final class RunExecutor {
   }
 
   /**
-   * fetch 결과가 done 을 만족할 때까지 pollInterval 마다 다시 부른다. 제한 시간을 넘으면 빈 값. 네트워크 오류는 다시 시도한다(계약 §2 "다시 보내도
-   * 안전하다").
+   * 작업 시작 POST 를 보낸다. 계약 §2 는 POST 도 다시 보내도 안전하다고 하므로 네트워크 오류 · 5xx 는 deadline 까지 간격을 늘리며 다시 보낸다.
+   * 4xx 는 다시 보내도 같으므로 바로 던진다.
+   */
+  private void startTask(
+      String targetUrl, UUID runId, Task task, Object body, long deadline, Runnable checkpoint)
+      throws InterruptedException {
+    long backoffMillis = Math.max(1, properties.pollInterval().toMillis());
+    while (true) {
+      checkpoint.run();
+      try {
+        scenarioClient.start(targetUrl, runId, task, body);
+        return;
+      } catch (ResourceAccessException | HttpServerErrorException e) {
+        if (System.nanoTime() >= deadline) {
+          throw e;
+        }
+        log.debug("run {}: POST {} failed, retrying: {}", runId, task, e.getMessage());
+      }
+      Thread.sleep(backoffMillis);
+      backoffMillis = Math.min(backoffMillis * 2, MAX_START_BACKOFF.toMillis());
+    }
+  }
+
+  private static long deadlineAfter(Duration timeout) {
+    return System.nanoTime() + timeout.toNanos();
+  }
+
+  /**
+   * fetch 결과가 done 을 만족할 때까지 pollInterval 마다 다시 부른다. deadline 을 넘으면 빈 값. 네트워크 오류는 다시 시도한다(계약 §2 "다시
+   * 보내도 안전하다").
    */
   private <T> Optional<T> poll(
-      Supplier<T> fetch, Predicate<T> done, Duration timeout, Runnable checkpoint)
+      Supplier<T> fetch, Predicate<T> done, long deadline, Runnable checkpoint)
       throws InterruptedException {
-    long deadline = System.nanoTime() + timeout.toNanos();
     while (true) {
       checkpoint.run();
       try {
@@ -193,12 +225,13 @@ final class RunExecutor {
 
     private void prepare() throws InterruptedException {
       detail.setStartedAt(java.time.OffsetDateTime.now());
-      scenarioClient.start(targetUrl, runId, Task.PREPARE, detail.getSettings());
+      long deadline = deadlineAfter(properties.prepareTimeout());
+      startPhase(Task.PREPARE, detail.getSettings(), deadline, CodeEnum.PREPARE_FAILED);
       TaskStatus status =
           poll(
                   () -> scenarioClient.taskStatus(targetUrl, runId, Task.PREPARE, TaskStatus.class),
                   s -> s.getState() != TaskState.RUNNING,
-                  properties.prepareTimeout(),
+                  deadline,
                   this::checkpoint)
               .orElseThrow(
                   () ->
@@ -267,14 +300,15 @@ final class RunExecutor {
       }
       checkpoint();
       Duration timeout = postprocessTimeout(scenario);
-      scenarioClient.start(targetUrl, runId, Task.POSTPROCESS, null);
+      long deadline = deadlineAfter(timeout);
+      startPhase(Task.POSTPROCESS, null, deadline, CodeEnum.POSTPROCESS_TIMEOUT);
       TaskStatus status =
           poll(
                   () ->
                       scenarioClient.taskStatus(
                           targetUrl, runId, Task.POSTPROCESS, TaskStatus.class),
                   s -> s.getState() != TaskState.RUNNING,
-                  timeout,
+                  deadline,
                   this::checkpoint)
               .orElseThrow(
                   () ->
@@ -318,13 +352,14 @@ final class RunExecutor {
       }
       clearFault();
       sleepInterruptibly(properties.verifyGrace());
-      scenarioClient.start(targetUrl, runId, Task.VERIFY, null);
+      long deadline = deadlineAfter(properties.verifyTimeout());
+      startPhase(Task.VERIFY, null, deadline, CodeEnum.VERIFY_ERROR);
       VerifyStatus status =
           poll(
                   () ->
                       scenarioClient.taskStatus(targetUrl, runId, Task.VERIFY, VerifyStatus.class),
                   s -> s.getState() != TaskState.RUNNING,
-                  properties.verifyTimeout(),
+                  deadline,
                   this::checkpoint)
               .orElseThrow(
                   () ->
@@ -337,6 +372,16 @@ final class RunExecutor {
       // 검증식이 통과하지 못한 것(passed=false)은 실험 실패가 아니다. 기준선은 실패가 예상된다(manifest
       // verificationExpectedToFail).
       detail.setVerification(status.getResult());
+    }
+
+    /** 단계 제한 시간 안에 작업을 시작하지 못하면(일시 오류가 이어지면) 그 단계의 제한 시간 초과로 끝낸다. 4xx 는 그대로 던진다. */
+    private void startPhase(Task task, Object body, long deadline, CodeEnum timeoutCode)
+        throws InterruptedException {
+      try {
+        startTask(targetUrl, runId, task, body, deadline, this::checkpoint);
+      } catch (ResourceAccessException | HttpServerErrorException e) {
+        throw RunEnded.failed(timeoutCode, task + " 요청이 제한 시간 안에 받아들여지지 않았습니다: " + e.getMessage());
+      }
     }
 
     private void sleepInterruptibly(Duration duration) throws InterruptedException {
