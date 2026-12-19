@@ -19,7 +19,7 @@
 - 네 서비스 모두 Prometheus 형식 지표를 내부 포트로 노출한다 (M1 항목 "Prometheus가 샘플 서비스의 지표를 수집함"이 기대는 부분).
 
 **하지 않는 것**
-- CI/CD 자동 배포: A의 다음 항목이다. 이번에는 서버에서 직접 빌드해 띄운다. 이후에도 GitHub Actions가 SSH로 배포 스크립트를 부르고, 같은 Dockerfile로 서버에서 빌드한다([결정 기록 013](../deliverables/decisions/013-deploy-build-on-server.md)).
+- CI/CD 자동 배포: A의 다음 항목이다. 이번에는 서버에서 직접 빌드해 띄운다. 이후 GitHub Actions가 SSH로 배포 스크립트를 부르는 자동 배포를 붙였고, 2026-12-19부터는 같은 Dockerfile로 CI에서 빌드해 GHCR에서 받는다([결정 기록 013](../deliverables/decisions/013-deploy-build-on-server.md)).
 - 플랫폼 API 진입점: 별도 진입점으로 정했고([결정 기록 003](../deliverables/decisions/003-platform-api-entry.md)) 구성은 A의 별도 항목이다. 이 설계는 Gateway에 플랫폼 API 라우트를 넣지 않고, Gateway를 서버 밖에 열지 않는다.
 - 설정 실시간 반영(`/actuator/refresh`, Bus): M1은 기동할 때 한 번 읽는다.
 - DB, Redis, Kafka 등 데이터 저장소: M1의 별도 Compose 항목이다.
@@ -148,7 +148,7 @@ M1에서는 서버 밖에 여는 포트가 없다. 공개 포트는 이후 플�
 - Dockerfile 하나(`infra/docker/spring-service.Dockerfile`)를 모든 서비스가 같이 쓴다. 빌드 인자로 모듈 경로를 받는다.
   JDK 이미지에서 Gradle로 빌드하고, JRE 이미지(Java 25, ARM 지원)로 실행한다.
 - M1 배포: 서버에서 저장소를 받아 `docker compose --profile sample up -d --build`. ARM 서버에서 직접 빌드하므로 아키텍처 문제가 없다.
-- 이후 CI/CD 항목도 레지스트리 없이 서버에서 빌드한다. GitHub Actions가 SSH로 배포 스크립트를 부른다([결정 기록 013](../deliverables/decisions/013-deploy-build-on-server.md)). Compose 파일에 `build`와 `image`를 같이 적어 두어, 나중에 레지스트리로 옮겨도 Compose는 그대로 쓴다.
+- 이후 CI/CD: 처음에는 서버에서 빌드했고, 2026-12-19부터 GitHub Actions가 ARM 러너에서 이미지를 빌드해 GHCR에 올리고 서버는 받기만 한다([결정 기록 013](../deliverables/decisions/013-deploy-build-on-server.md) 변경 기록). Compose 파일에 `build`와 `image`를 같이 적어 두어, 개발자는 같은 파일로 직접 빌드한다.
 - 기동 순서: `discovery-server`와 `config-server`가 정상(health)이 된 뒤 `gateway`와 `sample-service`를 띄운다. 재시작 정책은 `on-failure`.
 - 자원 상한: 측정 원칙(README)에 따라 네 컨테이너 모두 CPU · 메모리 상한을 둔다. JVM은 `-XX:MaxRAMPercentage`로 컨테이너 메모리에 맞춘다.
   컨테이너당 메모리 512MB, CPU 0.5개로 시작한다. **이 수치는 추측이며** M2 기준 측정에서 다시 정한다([로드맵 §6](../roadmap.md#6-일정-위험) 서버 메모리 위험, §9 #8).

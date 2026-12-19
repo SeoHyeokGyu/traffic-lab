@@ -36,7 +36,7 @@ services:
       <<: *target-build
       args:
         MODULE: scenarios/ticketing/services/ticketing-service
-    image: traffic-lab/ticketing-service:${IMAGE_TAG:-dev}
+    image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/ticketing-service:${IMAGE_TAG:-dev}
     environment:
       TICKETING_DB_PASSWORD: ${TICKETING_DB_PASSWORD:?infra/.env 에 TICKETING_DB_PASSWORD 를 넣는다}
 
@@ -47,7 +47,7 @@ services:
       <<: *target-build
       args:
         MODULE: scenarios/subscription/services/subscription-service
-    image: traffic-lab/subscription-service:${IMAGE_TAG:-dev}
+    image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/subscription-service:${IMAGE_TAG:-dev}
     depends_on:
       discovery-server:
         condition: service_healthy

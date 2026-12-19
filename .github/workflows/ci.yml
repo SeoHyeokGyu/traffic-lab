@@ -1,0 +1,205 @@
+# 빌드 · 테스트 · 이미지 · 배포 (결정 기록 013, 014)
+# PR · main: 바뀐 경로에 맞는 테스트만 돌린다. 마지막 job `build`가 결과를 모아 항상 보고한다(필수 상태 검사).
+# main: 배포 대상 경로(백엔드 · infra · 프런트엔드 · 계약 · 이 워크플로)가 바뀌었으면 ARM 러너에서 모든 서비스 이미지를
+#   빌드해 GHCR 에 올린 뒤 서버 배포 스크립트를 부른다. 문서만 바뀐 커밋은 배포하지 않는다.
+# 수동 실행(workflow_dispatch): 경로와 상관없이 모두 돌리고, main 이면 배포한다.
+# 서버는 이미지를 받기만 한다. 이미지 태그는 커밋 해시 앞 12자리다(infra/deploy/deploy.sh 의 IMAGE_TAG 와 같다).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE_REGISTRY: ghcr.io/seohyeokgyu/traffic-lab
+
+jobs:
+  # 수동 실행이 아니면 바뀐 경로로 거른다. deploy 는 PR 이 아니고 backend · frontend 경로 중 하나가 바뀌었을 때 true 다.
+  # 바뀐 서비스만 고르지 않는다. 배포하는 커밋마다 모든 서비스 이미지가 있어야 하므로 배포할 때는 모두 빌드한다.
+  # 빌드할 이미지 목록은 Compose 에서 읽는다(build 가 있는 서비스, 모든 profile). 서비스를 Compose 에 더하면 따로 고칠 것이 없다.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      backend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.backend == 'true' }}
+      frontend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.frontend == 'true' }}
+      deploy: ${{ steps.deploy.outputs.deploy == 'true' }}
+      images: ${{ steps.images.outputs.services }}
+      tag: ${{ steps.images.outputs.tag }}
+    steps:
+      # push 는 git 으로 비교하므로 저장소가 필요하다(PR 은 API 로 비교한다). 이미지 목록도 Compose 파일을 읽는다.
+      - uses: actions/checkout@v7
+        if: github.event_name != 'pull_request'
+      - uses: dorny/paths-filter@v4
+        id: filter
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          filters: |
+            backend:
+              - "platform/**"
+              - "scenarios/**"
+              - "infra/**"
+              - "buildSrc/**"
+              - "gradle/**"
+              - "*.gradle.kts"
+              - "gradlew"
+              - ".github/workflows/ci.yml"
+            frontend:
+              - "frontend/**"
+              - "platform/scenario-contract/src/main/openapi/contract.yaml"
+              - ".github/workflows/ci.yml"
+      - id: deploy
+        env:
+          DEPLOY: >-
+            ${{ github.event_name != 'pull_request' && (github.event_name == 'workflow_dispatch'
+            || steps.filter.outputs.backend == 'true' || steps.filter.outputs.frontend == 'true') }}
+        run: echo "deploy=$DEPLOY" >> "$GITHUB_OUTPUT"
+      - id: images
+        if: steps.deploy.outputs.deploy == 'true'
+        run: |
+          services="$(docker compose -f infra/compose.yaml --profile '*' config --no-interpolate --format json \
+            | jq -c '[.services | to_entries[] | select(.value.build)
+                      | {service: .key, dockerfile: .value.build.dockerfile, module: (.value.build.args.MODULE // "")}]')"
+          echo "$services" | jq .
+          echo "services=$services" >> "$GITHUB_OUTPUT"
+          echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+
+  backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew build
+
+  # 계약(contract.yaml)이 바뀌어도 돈다. 생성 타입이 계약과 같은지 보고, 타입 검사로 프런트엔드가 깨지는지 본다.
+  frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: pnpm
+          cache-dependency-path: |
+            frontend/pnpm-lock.yaml
+            frontend/tools/typegen/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typegen:install
+      - run: pnpm run gen:api
+      - name: Generated types match contract.yaml
+        run: |
+          if [ -n "$(git status --porcelain -- src/api)" ]; then
+            git status --porcelain -- src/api
+            git diff -- src/api
+            echo "::error::src/api/contract.gen.ts is stale. Run 'pnpm run gen:api' in frontend/ and commit the result."
+            exit 1
+          fi
+      - run: pnpm run check
+      - run: pnpm test
+      - run: pnpm run build
+
+  # 서버가 ARM 이라 ARM 러너에서 linux/arm64 로 빌드한다(QEMU 없음).
+  images:
+    needs: changes
+    if: needs.changes.outputs.deploy == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.images) }}
+    name: image (${{ matrix.service }})
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          build-args: ${{ matrix.module && format('MODULE={0}', matrix.module) || '' }}
+          platforms: linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ env.IMAGE_REGISTRY }}/${{ matrix.service }}:${{ needs.changes.outputs.tag }}
+          labels: |
+            lab.traffic.commit=${{ needs.changes.outputs.tag }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  # 필수 상태 검사로 쓰는 job. 건너뛴 job 은 통과로 본다. 실패하거나 취소된 job 이 있으면 실패한다.
+  build:
+    needs: [changes, backend, frontend, images]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check needed jobs
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          [ "$FAILED" = "false" ]
+
+  # build 가 images 의 결과까지 모아 본다. 문서만 바뀐 커밋은 images 가 건너뛰어 build 는 통과하므로 deploy 출력으로 거른다.
+  deploy:
+    needs: [changes, build]
+    if: github.ref == 'refs/heads/main' && needs.changes.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      - name: Run deploy script on server
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_TARGET: ${{ secrets.DEPLOY_TARGET }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # 서버의 authorized_keys 가 이 키로는 배포 스크립트만 실행하게 한다.
+          # 보낸 명령(커밋 해시)은 실행되지 않고 SSH_ORIGINAL_COMMAND 로 스크립트에 전달된다.
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 "$DEPLOY_TARGET" "$GITHUB_SHA"

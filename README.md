@@ -156,7 +156,7 @@ Prometheus · Grafana · Zipkin(관측).
 | | Toxiproxy | 애플리케이션 코드를 고치지 않고 네트워크 계층에서 지연·실패를 넣어 장애 조건을 똑같이 재현한다 |
 | 프런트엔드 | React, TypeScript, Vite | 1초마다 바뀌는 실시간 차트 상태를 컴포넌트로 관리하고, 지표 스키마를 타입으로 백엔드와 맞춘다. Vite로 개발 서버가 빠르다 |
 | 배포 | Docker Compose | VM 한 대에서 전체 구성을 재현하고, 컨테이너마다 CPU·메모리 상한을 고정한다(측정 원칙) |
-| | GitHub Actions, OCI | 서버는 OCI 무료 ARM(Ampere A1) 한 대, 4 OCPU · 24GB다. Actions가 SSH로 서버의 배포 스크립트를 부르고 서버에서 빌드한다([결정 기록 013](docs/deliverables/decisions/013-deploy-build-on-server.md)) |
+| | GitHub Actions, OCI | 서버는 OCI 무료 ARM(Ampere A1) 한 대, 4 OCPU · 24GB다. Actions가 ARM 러너에서 이미지를 빌드해 GHCR에 올리고, SSH로 서버의 배포 스크립트를 불러 그 이미지를 받아 띄운다([결정 기록 013](docs/deliverables/decisions/013-deploy-build-on-server.md)) |
 
 버전은 Java 25, Spring Boot 4.2.x, Spring Cloud 2026.0.x로 정했다. 선택지와 이유는 [결정 기록 001](docs/deliverables/decisions/001-spring-versions.md)에 있다.
 

@@ -20,7 +20,7 @@
 - TypeScript 타입은 `openapi-typescript`로 같은 파일에서 만들어 `frontend/src/api/contract.gen.ts`에 커밋한다. 손으로 고치지 않는다.
   - 다시 만들기: `frontend/`에서 `pnpm run typegen:install`(처음 한 번) 후 `pnpm run gen:api`. 계약을 바꾸는 PR에 결과를 같이 넣는다.
   - 생성기는 TypeScript 5의 컴파일러 API가 필요하고 앱은 TypeScript 7이라 `frontend/tools/typegen/`에 따로 설치한다. edge 이미지 빌드에는 설치되지 않는다.
-  - CI(`frontend.yml`)는 계약이 바뀌어도 돌며, 다시 만든 결과가 커밋된 파일과 다르면 실패한다. 계약 변경으로 화면 코드가 깨지면 `pnpm run build`의 타입 검사가 실패한다.
+  - CI(`ci.yml`의 `frontend` job)는 계약이 바뀌어도 돌며, 다시 만든 결과가 커밋된 파일과 다르면 실패한다. 계약 변경으로 화면 코드가 깨지면 `pnpm run build`의 타입 검사가 실패한다.
   - SSE 이벤트 이름과 본문 스키마의 짝(§5), 주요 스키마 별칭은 `frontend/src/api/contract.ts`에 손으로 둔다. 화면 코드는 이 파일을 가져다 쓴다.
 
 ## 2. 시나리오 계약의 흐름

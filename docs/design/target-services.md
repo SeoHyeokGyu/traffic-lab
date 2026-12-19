@@ -46,8 +46,8 @@ spring:
 - 관리 포트 health 확인, `on-failure` 재시작.
 - `discovery-server`, `config-server`, `target-db`가 정상이 된 뒤 뜬다. 앵커의 `depends_on`을 덮어쓰면 셋이 빠지므로, Kafka 등을 더할 때는 앵커의 셋까지 모두 적는다(5.2는 Kafka · Redis를 더해 다섯).
 
-서비스에는 `image: traffic-lab/<서비스>:${IMAGE_TAG:-dev}`와 DB 비밀번호 환경 변수(`TICKETING_DB_PASSWORD`, `SUBSCRIPTION_DB_PASSWORD`, `DELIVERY_DB_PASSWORD` 중 자기 것)를 더한다. 호스트 포트는 열지 않는다.
-배포 스크립트는 `compose config --services`로 서비스 목록을 구하므로 따로 고칠 것이 없다. Prometheus는 Eureka로 대상을 찾으므로 역시 고칠 것이 없다.
+서비스에는 `image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/<서비스>:${IMAGE_TAG:-dev}`와 DB 비밀번호 환경 변수(`TICKETING_DB_PASSWORD`, `SUBSCRIPTION_DB_PASSWORD`, `DELIVERY_DB_PASSWORD` 중 자기 것)를 더한다. 호스트 포트는 열지 않는다.
+CI는 Compose에서 `build`가 있는 서비스를 읽어 이미지를 빌드하고, 배포 스크립트는 Compose로 받아 띄우므로 따로 고칠 것이 없다. Prometheus는 Eureka로 대상을 찾으므로 역시 고칠 것이 없다.
 
 지금은 profile 없이 항상 띄운다. 시나리오별 profile로 나누는 것은 대상 서비스 기동 방식(§9 #11)을 정할 때 한다.
 

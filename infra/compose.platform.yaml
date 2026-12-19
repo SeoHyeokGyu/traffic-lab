@@ -1,7 +1,7 @@
 # A 담당: discovery-server, config-server, gateway, experiment-service, edge, sample-service, 네트워크 load · control
 # load-runner 서비스 정의도 여기 둔다(모듈과 이미지는 B 담당). load · control 을 쓰는 서비스를 한 파일에 모은다.
 # 호스트 포트는 127.0.0.1 에만 바인딩한다. 서버에서 포트가 겹치면 infra/.env 로 바꾼다(예: CONFIG_HOST_PORT=18888). 관리 포트 9090 은 어디에도 게시하지 않는다.
-# 이미지 태그는 배포 스크립트가 커밋 해시로 정한다(IMAGE_TAG). 손으로 띄우면 dev 다.
+# 이미지는 CI 가 빌드해 GHCR(IMAGE_REGISTRY)에 올리고, 배포 스크립트가 커밋 해시 태그(IMAGE_TAG)로 받는다. 손으로 빌드하면 dev 다.
 # 자원 상한(512m, 0.5 CPU)은 추측이며 M2 기준 측정에서 다시 정한다.
 
 x-spring-service: &spring-service
@@ -26,7 +26,7 @@ services:
         lab.traffic.commit: ${IMAGE_TAG:-dev}
       args:
         MODULE: platform/discovery-server
-    image: traffic-lab/discovery-server:${IMAGE_TAG:-dev}
+    image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/discovery-server:${IMAGE_TAG:-dev}
     ports:
       - "127.0.0.1:${DISCOVERY_HOST_PORT:-8761}:8761"
     healthcheck: *healthcheck
@@ -40,7 +40,7 @@ services:
         lab.traffic.commit: ${IMAGE_TAG:-dev}
       args:
         MODULE: platform/config-server
-    image: traffic-lab/config-server:${IMAGE_TAG:-dev}
+    image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/config-server:${IMAGE_TAG:-dev}
     ports:
       - "127.0.0.1:${CONFIG_HOST_PORT:-8888}:8888"
     volumes:
@@ -56,7 +56,7 @@ services:
         lab.traffic.commit: ${IMAGE_TAG:-dev}
       args:
         MODULE: platform/gateway
-    image: traffic-lab/gateway:${IMAGE_TAG:-dev}
+    image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/gateway:${IMAGE_TAG:-dev}
     ports:
       - "127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"
     # 부하용 Gateway 는 이 gateway 다(결정 018). Eureka 로 대상 서비스를 찾으므로 기본 네트워크에도 붙는다.
@@ -81,7 +81,7 @@ services:
         lab.traffic.commit: ${IMAGE_TAG:-dev}
       args:
         MODULE: scenarios/sample/services/sample-service
-    image: traffic-lab/sample-service:${IMAGE_TAG:-dev}
+    image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/sample-service:${IMAGE_TAG:-dev}
     profiles: ["sample"]
     depends_on:
       discovery-server:
@@ -99,7 +99,7 @@ services:
         lab.traffic.commit: ${IMAGE_TAG:-dev}
       args:
         MODULE: platform/experiment-service
-    image: traffic-lab/experiment-service:${IMAGE_TAG:-dev}
+    image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/experiment-service:${IMAGE_TAG:-dev}
     networks:
       default:
         priority: 100
@@ -118,7 +118,7 @@ services:
         lab.traffic.commit: ${IMAGE_TAG:-dev}
       args:
         MODULE: platform/load-runner
-    image: traffic-lab/load-runner:${IMAGE_TAG:-dev}
+    image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/load-runner:${IMAGE_TAG:-dev}
     restart: on-failure
     # 추측이다. M2 기준 측정에서 다시 정한다. 생성기 포화(CPU 80%)는 이 상한을 기준으로 본다(결정 018).
     # NOTE: 결정 019 의 cpuset 코어 고정은 기준 측정에서 시험한다. 지금은 고정하지 않는다.
@@ -149,7 +149,7 @@ services:
       dockerfile: infra/docker/edge.Dockerfile
       labels:
         lab.traffic.commit: ${IMAGE_TAG:-dev}
-    image: traffic-lab/edge:${IMAGE_TAG:-dev}
+    image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/edge:${IMAGE_TAG:-dev}
     restart: on-failure
     mem_limit: 64m
     cpus: 0.25
