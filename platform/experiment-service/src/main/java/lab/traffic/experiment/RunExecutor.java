@@ -222,12 +222,20 @@ final class RunExecutor {
         // 서비스 종료. 종료 상태로 남기면 다음 기동이 이 실험을 정리하지 않으므로 부하 중지 · 장애 해제는 지금 한다. 인터럽트 표시를 되살리면
         // HTTP 호출이 바로 실패하므로 정리와 종료 상태 저장 뒤에 되살린다. reset 은 기다리지 않는다(다음 prepare 가 한 번 더 지운다, 계약 §2).
         interrupted = true;
-        outcome = RunEnded.failed(failureCode(detail.getState()), "experiment-service 가 종료되었습니다.");
+        outcome = shutdownOutcome();
         throw e;
       } catch (Exception e) {
-        log.warn("run {}: failed in {}", runId, detail.getState(), e);
-        outcome = RunEnded.failed(failureCode(detail.getState()), "실행 중 오류: " + e.getMessage());
+        if (Thread.currentThread().isInterrupted()) {
+          // HTTP 호출 중에 닿은 종료 인터럽트는 InterruptedException 이 아니라 RestClientException 으로 나오고 표시만 남는다.
+          outcome = shutdownOutcome();
+        } else {
+          log.warn("run {}: failed in {}", runId, detail.getState(), e);
+          outcome = RunEnded.failed(failureCode(detail.getState()), "실행 중 오류: " + e.getMessage());
+        }
       } finally {
+        // 남은 인터럽트 표시를 지우고 정리 · 종료 상태 저장을 한다. 표시가 남아 있으면 stop · DELETE faults 가 보내지지도 않고 실패하고
+        // 종료 상태 저장 재시도도 건너뛴다.
+        interrupted |= Thread.interrupted();
         try {
           cleanUp();
         } finally {
@@ -239,6 +247,10 @@ final class RunExecutor {
           }
         }
       }
+    }
+
+    private RunEnded shutdownOutcome() {
+      return RunEnded.failed(failureCode(detail.getState()), "experiment-service 가 종료되었습니다.");
     }
 
     private void prepare() throws InterruptedException {
