@@ -61,7 +61,11 @@ final class FakeScenarioServer implements AutoCloseable {
   }
 
   String baseUrl() {
-    return "http://127.0.0.1:" + server.getAddress().getPort();
+    return "http://127.0.0.1:" + port();
+  }
+
+  int port() {
+    return server.getAddress().getPort();
   }
 
   /** GET {task} 가 돌려줄 상태를 차례로 정한다. 다 쓰면 마지막 값을 계속 돌려준다. */

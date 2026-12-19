@@ -3,12 +3,16 @@ package lab.traffic.experiment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import lab.traffic.contract.model.CreateRunsRequest;
 import lab.traffic.contract.model.EndReason;
@@ -29,6 +33,8 @@ import lab.traffic.contract.model.StrategySelection;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.cloud.client.DefaultServiceInstance;
+import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.discovery.DiscoveryClient;
 import org.springframework.web.ErrorResponseException;
 
@@ -38,9 +44,11 @@ class ExperimentOrchestratorTest {
 
   private FakeScenarioServer server;
   private final InMemoryRunStore store = new InMemoryRunStore();
+  private final List<ExperimentOrchestrator> started = new ArrayList<>();
 
   @AfterEach
   void tearDown() {
+    started.forEach(ExperimentOrchestrator::stop);
     if (server != null) {
       server.close();
     }
@@ -461,18 +469,7 @@ class ExperimentOrchestratorTest {
     ExperimentOrchestrator first = newOrchestrator(fastProperties());
     UUID completed = createRun(first, ticketingRequest(List.of()));
     awaitTerminal(first, completed);
-    RunDetail running =
-        new RunDetail(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            "ticketing",
-            new StrategySelection("seat-hold", "no-lock"),
-            RunState.RUNNING,
-            "operator",
-            java.time.OffsetDateTime.now(),
-            ticketingRequest(List.of()).getRun(),
-            "2026-12-05.2");
-    store.save(running);
+    RunDetail running = persistedRun(RunState.RUNNING);
     int resetsBefore = (int) server.requests().stream().filter("POST reset"::equals).count();
 
     ExperimentOrchestrator restarted = newOrchestrator(fastProperties());
@@ -487,6 +484,34 @@ class ExperimentOrchestratorTest {
         .containsExactly(tuple(RunState.RUNNING, RunState.FAILED));
     awaitCount("POST reset", resetsBefore + 1);
     assertThat(server.requests()).contains("POST stop", "DELETE faults");
+  }
+
+  @Test
+  void restartCleanupWaitsForTargetToBeDiscovered() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    RunDetail running = persistedRun(RunState.RUNNING);
+    // 기동 직후에는 Eureka 에 대상 인스턴스가 아직 없다.
+    AtomicBoolean registered = new AtomicBoolean();
+    DiscoveryClient discovery = mock(DiscoveryClient.class);
+    ServiceInstance instance =
+        new DefaultServiceInstance(
+            "ticketing-1", "ticketing-service", "127.0.0.1", server.port(), false);
+    when(discovery.getInstances(anyString()))
+        .thenAnswer(
+            call ->
+                registered.get() && "ticketing-service".equals(call.getArgument(0))
+                    ? List.of(instance)
+                    : List.of());
+
+    newOrchestrator(fastProperties(), new RunSseHub(), discovery);
+    Thread.sleep(300);
+    registered.set(true);
+
+    awaitRequest("DELETE faults");
+    awaitRequest("POST reset");
+    assertThat(store.findTransitions(running.getRunId()))
+        .extracting(RunStore.RunTransition::to)
+        .containsExactly(RunState.FAILED);
   }
 
   @Test
@@ -529,7 +554,8 @@ class ExperimentOrchestratorTest {
           Duration.ofMillis(300),
           Duration.ZERO,
           verifyTimeout,
-          Duration.ofSeconds(2));
+          Duration.ofSeconds(2),
+          Duration.ofSeconds(3));
     }
   }
 
@@ -538,13 +564,40 @@ class ExperimentOrchestratorTest {
   }
 
   private ExperimentOrchestrator newOrchestrator(TestProperties testProperties, RunSseHub sseHub) {
+    return newOrchestrator(testProperties, sseHub, null);
+  }
+
+  /** discovery 가 있으면 대상 주소를 Eureka 로만 찾는다(설정 주소 없음). */
+  private ExperimentOrchestrator newOrchestrator(
+      TestProperties testProperties, RunSseHub sseHub, DiscoveryClient discovery) {
     ExperimentProperties properties = testProperties.build(server.baseUrl());
     var http = ExperimentHttpConfig.restClient(properties);
     @SuppressWarnings("unchecked")
     ObjectProvider<DiscoveryClient> provider = mock(ObjectProvider.class);
-    String url = server.baseUrl();
+    when(provider.getIfAvailable()).thenReturn(discovery);
+    String url = discovery == null ? server.baseUrl() : "";
     ScenarioRegistryService registry = new ScenarioRegistryService(provider, http, url, url, "");
-    return new ExperimentOrchestrator(registry, sseHub, store, properties, http);
+    ExperimentOrchestrator orchestrator =
+        new ExperimentOrchestrator(registry, sseHub, store, properties, http);
+    orchestrator.start();
+    started.add(orchestrator);
+    return orchestrator;
+  }
+
+  private RunDetail persistedRun(RunState state) {
+    RunDetail detail =
+        new RunDetail(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            "ticketing",
+            new StrategySelection("seat-hold", "no-lock"),
+            state,
+            "operator",
+            java.time.OffsetDateTime.now(),
+            ticketingRequest(List.of()).getRun(),
+            "2026-12-05.2");
+    store.save(detail);
+    return detail;
   }
 
   private static UUID createRun(ExperimentOrchestrator orchestrator, CreateRunsRequest request) {

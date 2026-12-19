@@ -17,6 +17,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param verifyGrace VERIFYING 에서 장애를 해제한 뒤 진행 중인 처리를 기다리는 시간(기능 명세 §4.2)
  * @param verifyTimeout 정합성 검증 제한 시간
  * @param resetTimeout 종료 뒤 데이터 정리(reset) 대기 제한 시간
+ * @param abandonedCleanupTimeout 다시 뜬 뒤 끝나지 않은 실험을 정리할 때 대상 서비스가 Eureka 에 보이기를 기다리는 시간
  */
 @ConfigurationProperties("experiment")
 public record ExperimentProperties(
@@ -29,7 +30,8 @@ public record ExperimentProperties(
     @DefaultValue("30s") Duration runningGrace,
     @DefaultValue("30s") Duration verifyGrace,
     @DefaultValue("1m") Duration verifyTimeout,
-    @DefaultValue("1m") Duration resetTimeout) {
+    @DefaultValue("1m") Duration resetTimeout,
+    @DefaultValue("2m") Duration abandonedCleanupTimeout) {
 
   public ExperimentProperties {
     loadRunnerUrl =

@@ -1,5 +1,7 @@
 package lab.traffic.experiment;
 
+import jakarta.annotation.PreDestroy;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,6 +24,8 @@ import lab.traffic.contract.model.RunStateEvent;
 import lab.traffic.contract.model.RunSummary;
 import lab.traffic.contract.model.ScenarioDetail;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.stereotype.Component;
@@ -40,6 +44,11 @@ public class ExperimentOrchestrator {
   private final RunTracker tracker;
   private final RunExecutor executor;
   private final LoadRunnerClient loadRunner;
+  private final ExperimentProperties properties;
+  private final List<RunDetail> abandoned;
+  private Thread worker;
+
+  private static final Duration WORKER_STOP_TIMEOUT = Duration.ofSeconds(10);
 
   private final BlockingQueue<UUID> queue = new LinkedBlockingQueue<>();
   private final AtomicReference<KillSwitch> killSwitch =
@@ -55,6 +64,7 @@ public class ExperimentOrchestrator {
     this.sseHub = sseHub;
     this.store = store;
     this.tracker = new RunTracker(sseHub, store);
+    this.properties = properties;
     this.loadRunner = new LoadRunnerClient(experimentRestClient, properties.loadRunnerUrl());
     this.executor =
         new RunExecutor(
@@ -63,8 +73,32 @@ public class ExperimentOrchestrator {
             new ScenarioClient(experimentRestClient),
             loadRunner,
             properties);
-    List<RunDetail> abandoned = restorePersistedRuns();
-    Thread.ofVirtual().name("experiment-worker").start(() -> processQueue(abandoned));
+    this.abandoned = restorePersistedRuns();
+  }
+
+  /**
+   * 대기열 작업 스레드를 띄운다. 먼저 다시 뜨기 전에 끝나지 않은 실험을 정리하므로 Eureka 클라이언트가 등록 · 조회를 시작한 뒤(애플리케이션 준비 뒤)에 한다.
+   */
+  @EventListener(ApplicationReadyEvent.class)
+  public synchronized void start() {
+    if (worker == null) {
+      worker = Thread.ofVirtual().name("experiment-worker").start(this::processQueue);
+    }
+  }
+
+  /** 작업 스레드를 멈춘다. 진행 중인 실험은 부하 중지 · 장애 해제 뒤 FAILED 로 끝난다. */
+  @PreDestroy
+  public synchronized void stop() {
+    if (worker == null) {
+      return;
+    }
+    worker.interrupt();
+    try {
+      worker.join(WORKER_STOP_TIMEOUT);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+    worker = null;
   }
 
   public RunBatch createRuns(CreateRunsRequest request) {
@@ -173,7 +207,7 @@ public class ExperimentOrchestrator {
   public KillSwitch engageKillSwitch() {
     KillSwitch next = new KillSwitch(true).engagedAt(OffsetDateTime.now()).engagedBy("admin");
     killSwitch.set(next);
-    EndReason reason = new EndReason(EndReason.CodeEnum.KILL_SWITCH).message("킬 스위치로 실험이 중단되었습니다.");
+    EndReason reason = killSwitchReason();
     for (StoredRun stored : tracker.all()) {
       RunState state = stored.detail().getState();
       if (RunTracker.isTerminal(state)) {
@@ -224,10 +258,11 @@ public class ExperimentOrchestrator {
     return tracker.find(runId).map(StoredRun::isTerminal).orElse(true);
   }
 
-  private void processQueue(List<RunDetail> abandoned) {
+  private void processQueue() {
     try {
+      long deadline = RunExecutor.deadlineAfter(properties.abandonedCleanupTimeout());
       for (RunDetail detail : abandoned) {
-        executor.cleanUpAbandoned(detail);
+        executor.cleanUpAbandoned(detail, deadline);
       }
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
@@ -237,9 +272,16 @@ public class ExperimentOrchestrator {
       try {
         UUID runId = queue.take();
         Optional<StoredRun> stored = tracker.find(runId);
-        if (stored.isPresent() && !stored.get().isTerminal()) {
-          executor.execute(stored.get());
+        if (stored.isEmpty() || stored.get().isTerminal()) {
+          continue;
         }
+        // 등록 때 킬 스위치를 봤어도 그 뒤에 켜졌을 수 있다.
+        if (Boolean.TRUE.equals(killSwitch.get().getEngaged())) {
+          stored.get().requestAbort();
+          tracker.finish(stored.get(), RunState.ABORTED, killSwitchReason());
+          continue;
+        }
+        executor.execute(stored.get());
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         return;
@@ -279,6 +321,10 @@ public class ExperimentOrchestrator {
       }
     }
     return started;
+  }
+
+  private static EndReason killSwitchReason() {
+    return new EndReason(EndReason.CodeEnum.KILL_SWITCH).message("킬 스위치로 실험이 중단되었습니다.");
   }
 
   private void stopLoadRunner(UUID runId) {

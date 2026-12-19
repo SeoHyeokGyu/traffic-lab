@@ -70,17 +70,31 @@ final class RunExecutor {
     new Execution(run, targetUrl).run();
   }
 
-  /** 서비스가 다시 뜰 때 끝나지 않은 채 남은 실험의 부하 · 장애 · 데이터를 정리한다. 실패는 기록만 한다. */
-  void cleanUpAbandoned(RunDetail detail) throws InterruptedException {
+  /**
+   * 서비스가 다시 뜰 때 끝나지 않은 채 남은 실험의 부하 · 장애 · 데이터를 정리한다. 막 뜬 뒤라 대상이 Eureka 에 아직 안 보일 수 있어 deadline 까지
+   * 다시 찾는다. 실패는 기록만 한다.
+   */
+  void cleanUpAbandoned(RunDetail detail, long deadline) throws InterruptedException {
     UUID runId = detail.getRunId();
     ignoreFailure("load-runner stop", runId, () -> loadRunner.stop(runId));
-    Optional<String> targetUrl = scenarioRegistry.resolveServiceBaseUrl(detail.getScenarioId());
+    Optional<String> targetUrl = awaitTarget(detail.getScenarioId(), deadline);
     if (targetUrl.isEmpty()) {
       log.warn("run {}: target for {} not found, skipping cleanup", runId, detail.getScenarioId());
       return;
     }
     ignoreFailure("DELETE faults", runId, () -> scenarioClient.clearFaults(targetUrl.get(), runId));
     reset(targetUrl.get(), runId);
+  }
+
+  private Optional<String> awaitTarget(String scenarioId, long deadline)
+      throws InterruptedException {
+    while (true) {
+      Optional<String> url = scenarioRegistry.resolveServiceBaseUrl(scenarioId);
+      if (url.isPresent() || System.nanoTime() >= deadline) {
+        return url;
+      }
+      Thread.sleep(properties.pollInterval());
+    }
   }
 
   private void reset(String targetUrl, UUID runId) throws InterruptedException {
@@ -128,7 +142,7 @@ final class RunExecutor {
     }
   }
 
-  private static long deadlineAfter(Duration timeout) {
+  static long deadlineAfter(Duration timeout) {
     return System.nanoTime() + timeout.toNanos();
   }
 
@@ -204,7 +218,7 @@ final class RunExecutor {
       } catch (RunEnded ended) {
         outcome = ended;
       } catch (InterruptedException e) {
-        // 서비스 종료. 종료 상태는 남기고 reset 은 기다리지 않는다(다음 기동이 정리한다).
+        // 서비스 종료. 종료 상태는 남기고 reset 은 기다리지 않는다(다음 prepare 가 한 번 더 지운다, 계약 §2).
         Thread.currentThread().interrupt();
         outcome = RunEnded.failed(failureCode(detail.getState()), "experiment-service 가 종료되었습니다.");
         throw e;
