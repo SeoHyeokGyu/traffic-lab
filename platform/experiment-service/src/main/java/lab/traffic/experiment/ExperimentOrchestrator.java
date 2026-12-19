@@ -237,7 +237,8 @@ public class ExperimentOrchestrator {
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         return;
-      } catch (RuntimeException e) {
+      } catch (Throwable e) {
+        // 작업 스레드가 죽으면 대기열이 멈춘다. Error 도 기록하고 다음 실험으로 간다.
         log.error("experiment worker failed", e);
       }
     }

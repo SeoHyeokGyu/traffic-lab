@@ -3,9 +3,12 @@ package lab.traffic.experiment;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.function.ToDoubleFunction;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.DoubleStream;
 import lab.traffic.contract.model.LatencyPercentiles;
 import lab.traffic.contract.model.MetricSample;
+import lab.traffic.contract.model.OutcomeCounts;
 import lab.traffic.contract.model.Phase;
 import lab.traffic.contract.model.SummaryMetrics;
 
@@ -41,7 +44,7 @@ final class RunSummaryCalculator {
     }
     return new SummaryMetrics()
         .avgTps(average(effective, MetricSample::getTps))
-        .maxTps(effective.stream().mapToDouble(MetricSample::getTps).max().orElse(0.0))
+        .maxTps(values(effective, MetricSample::getTps).max().orElse(0.0))
         .avgSuccessTps(average(effective, MetricSample::getSuccessTps))
         .latencyMillis(latency(effective))
         .errorRate(average(effective, MetricSample::getErrorRate))
@@ -49,22 +52,29 @@ final class RunSummaryCalculator {
         .contentionRate(average(effective, MetricSample::getContentionRate));
   }
 
-  private static double average(List<MetricSample> samples, ToDoubleFunction<MetricSample> f) {
-    return samples.stream().mapToDouble(f).average().orElse(0.0);
+  /** 값이 없는(null) 초는 빼고 평균한다. */
+  private static double average(List<MetricSample> samples, Function<MetricSample, Double> f) {
+    return values(samples, f).average().orElse(0.0);
+  }
+
+  private static DoubleStream values(List<MetricSample> samples, Function<MetricSample, Double> f) {
+    return samples.stream().map(f).filter(Objects::nonNull).mapToDouble(Double::doubleValue);
   }
 
   /** 성공이 없으면 비운다(LatencyPercentiles 설명). */
   private static LatencyPercentiles latency(List<MetricSample> samples) {
     List<WeightedValue> points = new ArrayList<>();
     for (MetricSample sample : samples) {
-      int success = sample.getOutcomes() == null ? 0 : sample.getOutcomes().getSuccess();
+      OutcomeCounts outcomes = sample.getOutcomes();
+      int success = outcomes == null || outcomes.getSuccess() == null ? 0 : outcomes.getSuccess();
       LatencyPercentiles p = sample.getLatencyMillis();
-      if (success <= 0 || p == null || p.getP50() == null) {
+      if (success <= 0 || p == null) {
         continue;
       }
-      points.add(new WeightedValue(p.getP50(), success * P50_SHARE));
-      points.add(new WeightedValue(p.getP95(), success * P95_SHARE));
-      points.add(new WeightedValue(p.getP99(), success * P99_SHARE));
+      // p95 · p99 는 계약상 선택 값이다. 없는 지점은 싣지 않는다.
+      addPoint(points, p.getP50(), success * P50_SHARE);
+      addPoint(points, p.getP95(), success * P95_SHARE);
+      addPoint(points, p.getP99(), success * P99_SHARE);
     }
     if (points.isEmpty()) {
       return new LatencyPercentiles();
@@ -75,6 +85,12 @@ final class RunSummaryCalculator {
         .p50(quantile(points, total, 0.50))
         .p95(quantile(points, total, 0.95))
         .p99(quantile(points, total, 0.99));
+  }
+
+  private static void addPoint(List<WeightedValue> points, Double value, double weight) {
+    if (value != null) {
+      points.add(new WeightedValue(value, weight));
+    }
   }
 
   private static double quantile(List<WeightedValue> sorted, double total, double q) {

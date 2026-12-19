@@ -1,5 +1,6 @@
 package lab.traffic.experiment;
 
+import jakarta.validation.Valid;
 import java.util.UUID;
 import lab.traffic.contract.model.MetricSample;
 import lombok.RequiredArgsConstructor;
@@ -19,7 +20,8 @@ class LoadRunnerCallbackController {
   private final ExperimentOrchestrator orchestrator;
 
   @PostMapping("/{runId}/metrics")
-  ResponseEntity<Void> receiveMetrics(@PathVariable UUID runId, @RequestBody MetricSample sample) {
+  ResponseEntity<Void> receiveMetrics(
+      @PathVariable UUID runId, @Valid @RequestBody MetricSample sample) {
     orchestrator.acceptLoadRunnerMetrics(runId, sample);
     return ResponseEntity.ok().build();
   }

@@ -5,6 +5,8 @@ plugins {
 dependencies {
     implementation(project(":platform:scenario-contract"))
     implementation("org.springframework.boot:spring-boot-starter-web")
+    // load-runner 콜백 본문을 계약 모델의 제약(@NotNull 등)으로 검사한다.
+    implementation("org.springframework.boot:spring-boot-starter-validation")
     // 실험 · 상태 전이 저장(platform-db). 단순 저장이라 JdbcClient 로 SQL 을 그대로 쓴다(결정 016).
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-flyway")

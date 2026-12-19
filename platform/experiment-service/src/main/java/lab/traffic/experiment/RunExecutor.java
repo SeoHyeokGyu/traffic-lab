@@ -129,6 +129,8 @@ final class RunExecutor {
       call.run();
     } catch (RestClientException e) {
       log.warn("run {}: {} failed: {}", runId, action, e.getMessage());
+    } catch (RuntimeException e) {
+      log.warn("run {}: {} failed", runId, action, e);
     }
   }
 
@@ -154,8 +156,12 @@ final class RunExecutor {
       this.fault = faults == null || faults.isEmpty() ? null : faults.getFirst();
     }
 
+    /**
+     * 어떤 예외(Error · 인터럽트 포함)로 빠져나가도 종료 상태로 옮긴다. 종료 상태가 없으면 실험이 진행 중으로 남아 {@code end} 이벤트 · 삭제 · 킬
+     * 스위치가 모두 막힌다.
+     */
     void run() throws InterruptedException {
-      RunEnded outcome;
+      RunEnded outcome = RunEnded.failed(failureCode(detail.getState()), "실행이 예기치 않게 중단되었습니다.");
       try {
         prepare();
         runLoad();
@@ -164,13 +170,24 @@ final class RunExecutor {
         outcome = new RunEnded(RunState.COMPLETED, CodeEnum.COMPLETED, "부하 실행 및 정합성 검증이 완료되었습니다.");
       } catch (RunEnded ended) {
         outcome = ended;
-      } catch (RuntimeException e) {
+      } catch (InterruptedException e) {
+        // 서비스 종료. 종료 상태는 남기고 reset 은 기다리지 않는다(다음 기동이 정리한다).
+        Thread.currentThread().interrupt();
+        outcome = RunEnded.failed(failureCode(detail.getState()), "experiment-service 가 종료되었습니다.");
+        throw e;
+      } catch (Exception e) {
         log.warn("run {}: failed in {}", runId, detail.getState(), e);
         outcome = RunEnded.failed(failureCode(detail.getState()), "실행 중 오류: " + e.getMessage());
+      } finally {
+        try {
+          cleanUp();
+        } finally {
+          tracker.finish(run, outcome.state(), outcome.reason());
+          if (!Thread.currentThread().isInterrupted()) {
+            reset(targetUrl, runId);
+          }
+        }
       }
-      cleanUp();
-      tracker.finish(run, outcome.state(), outcome.reason());
-      reset(targetUrl, runId);
     }
 
     private void prepare() throws InterruptedException {
@@ -395,13 +412,17 @@ final class RunExecutor {
       ignoreFailure("load-runner stop", runId, () -> loadRunner.stop(runId));
     }
 
-    /** 부하 중지, 장애 해제, 그때까지의 지표 요약(§4.2 종료 상태). */
+    /** 부하 중지, 장애 해제, 그때까지의 지표 요약(§4.2 종료 상태). 한 단계가 실패해도 나머지는 한다. */
     private void cleanUp() {
       if (loadStarted && !run.loadFinished()) {
         stopLoad();
       }
       clearFault();
-      detail.setSummary(RunSummaryCalculator.summarize(run.samples()));
+      try {
+        detail.setSummary(RunSummaryCalculator.summarize(run.samples()));
+      } catch (RuntimeException e) {
+        log.warn("run {}: summarizing metrics failed", runId, e);
+      }
     }
 
     private static CodeEnum failureCode(RunState state) {

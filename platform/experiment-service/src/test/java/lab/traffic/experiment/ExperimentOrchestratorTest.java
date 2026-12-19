@@ -272,6 +272,37 @@ class ExperimentOrchestratorTest {
   }
 
   @Test
+  void exceptionWhileSummarizingStillEndsRunAndResets() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).endConditionMet(false);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of(), 0, 5));
+
+    awaitRequest("POST start");
+    orchestrator.acceptLoadRunnerMetrics(runId, throwingSample(runId, new IllegalStateException()));
+    orchestrator.markLoadRunnerComplete(runId);
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.COMPLETED);
+    awaitRequest("POST reset");
+  }
+
+  @Test
+  void errorDuringCleanUpStillEndsRunAndWorkerKeepsRunning() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).endConditionMet(false);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+    UUID first = createRun(orchestrator, ticketingRequest(List.of(), 0, 5));
+
+    awaitRequest("POST start");
+    orchestrator.acceptLoadRunnerMetrics(first, throwingSample(first, new AssertionError("boom")));
+    orchestrator.markLoadRunnerComplete(first);
+
+    assertThat(awaitTerminal(orchestrator, first).getState()).isEqualTo(RunState.COMPLETED);
+    server.endConditionMet(true);
+    UUID second = createRun(orchestrator, ticketingRequest(List.of()));
+    assertThat(awaitTerminal(orchestrator, second).getState()).isEqualTo(RunState.COMPLETED);
+  }
+
+  @Test
   void persistsRunAndEveryStateTransition() throws Exception {
     server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
     ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
@@ -456,6 +487,33 @@ class ExperimentOrchestratorTest {
         0.0,
         10,
         Map.of());
+  }
+
+  /** 요약을 만들 때 읽는 phase 에서 던지는 지표. 정리 단계의 예외를 흉내 낸다. */
+  private static MetricSample throwingSample(UUID runId, Throwable failure) {
+    MetricSample base = sample(runId, 1, 10, 5.0, 5.0, 5.0);
+    return new MetricSample(
+        base.getRunId(),
+        base.getSecond(),
+        base.getPhase(),
+        base.getFaultActive(),
+        base.getOutcomes(),
+        base.getTps(),
+        base.getSuccessTps(),
+        base.getLatencyMillis(),
+        base.getErrorRate(),
+        base.getRejectionRate(),
+        base.getContentionRate(),
+        base.getActiveVirtualUsers(),
+        base.getScenario()) {
+      @Override
+      public Phase getPhase() {
+        if (failure instanceof Error error) {
+          throw error;
+        }
+        throw (RuntimeException) failure;
+      }
+    };
   }
 
   private static RunDetail awaitTerminal(ExperimentOrchestrator orchestrator, UUID runId)
