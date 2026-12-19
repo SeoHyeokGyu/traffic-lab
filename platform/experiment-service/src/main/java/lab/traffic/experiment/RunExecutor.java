@@ -146,6 +146,7 @@ final class RunExecutor {
     private long loadStartNanos;
     private boolean faultApplied;
     private boolean faultCleared;
+    private boolean verifying;
 
     Execution(StoredRun run, String targetUrl) {
       this.run = run;
@@ -309,8 +310,12 @@ final class RunExecutor {
     }
 
     private void verify() throws InterruptedException {
-      checkpoint();
-      tracker.advance(run, RunState.VERIFYING);
+      // 취소 API 와 같은 잠금 안에서 마지막으로 취소를 확인하고 VERIFYING 으로 들어간다. 그 뒤로는 킬 스위치만 받는다.
+      synchronized (run) {
+        checkpoint();
+        tracker.advance(run, RunState.VERIFYING);
+        verifying = true;
+      }
       clearFault();
       sleepInterruptibly(properties.verifyGrace());
       scenarioClient.start(targetUrl, runId, Task.VERIFY, null);
@@ -342,12 +347,12 @@ final class RunExecutor {
       }
     }
 
-    /** 킬 스위치가 취소보다 앞선다. VERIFYING 에서는 취소를 받지 않지만(API 가 409), 그 전에 들어온 취소는 여기서 처리한다. */
+    /** 킬 스위치가 취소보다 앞선다. VERIFYING 에 들어간 뒤에는 취소를 받지 않는다(기능 명세 §4.2). */
     private void checkpoint() {
       if (run.abortRequested()) {
         throw new RunEnded(RunState.ABORTED, CodeEnum.KILL_SWITCH, "킬 스위치로 실험이 중단되었습니다.");
       }
-      if (run.cancelRequested()) {
+      if (!verifying && run.cancelRequested()) {
         throw new RunEnded(RunState.CANCELLED, CodeEnum.CANCELLED_BY_USER, "사용자가 실험을 취소했습니다.");
       }
     }

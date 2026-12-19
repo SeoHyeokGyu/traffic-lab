@@ -127,14 +127,20 @@ public class ExperimentOrchestrator {
     return require(runId).samples();
   }
 
-  /** QUEUED 는 바로 CANCELLED. PREPARING · RUNNING 은 실행 스레드가 정리한 뒤 CANCELLED 로 끝낸다. */
+  /**
+   * QUEUED 는 바로 CANCELLED. PREPARING · RUNNING 은 실행 스레드가 정리한 뒤 CANCELLED 로 끝낸다. 상태 확인과 취소 신호는 실험 잠금
+   * 안에서 한다. 실행 스레드도 같은 잠금 안에서 VERIFYING 으로 들어가므로 VERIFYING 에 들어간 뒤의 취소는 409 다.
+   */
   public RunDetail cancelRun(UUID runId) {
     StoredRun stored = require(runId);
-    RunState state = stored.detail().getState();
-    if (state != RunState.QUEUED && state != RunState.PREPARING && state != RunState.RUNNING) {
-      throw problem(HttpStatus.CONFLICT, "취소할 수 없는 상태입니다: " + state);
+    RunState state;
+    synchronized (stored) {
+      state = stored.detail().getState();
+      if (state != RunState.QUEUED && state != RunState.PREPARING && state != RunState.RUNNING) {
+        throw problem(HttpStatus.CONFLICT, "취소할 수 없는 상태입니다: " + state);
+      }
+      stored.requestCancel();
     }
-    stored.requestCancel();
     if (state == RunState.QUEUED) {
       queue.remove(runId);
       tracker.finishIf(
@@ -283,7 +289,7 @@ public class ExperimentOrchestrator {
     }
   }
 
-  private StoredRun require(UUID runId) {
+  StoredRun require(UUID runId) {
     return tracker
         .find(runId)
         .orElseThrow(() -> problem(HttpStatus.NOT_FOUND, "실험을 찾을 수 없습니다: " + runId));

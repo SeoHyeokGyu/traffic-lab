@@ -1,6 +1,7 @@
 package lab.traffic.experiment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.mock;
 
@@ -8,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import lab.traffic.contract.model.CreateRunsRequest;
 import lab.traffic.contract.model.EndReason;
 import lab.traffic.contract.model.FaultCondition;
@@ -22,11 +24,13 @@ import lab.traffic.contract.model.Phase;
 import lab.traffic.contract.model.RunDetail;
 import lab.traffic.contract.model.RunSettings;
 import lab.traffic.contract.model.RunState;
+import lab.traffic.contract.model.RunStateEvent;
 import lab.traffic.contract.model.StrategySelection;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.cloud.client.discovery.DiscoveryClient;
+import org.springframework.web.ErrorResponseException;
 
 class ExperimentOrchestratorTest {
 
@@ -87,6 +91,46 @@ class ExperimentOrchestratorTest {
     assertThat(detail.getState()).isEqualTo(RunState.CANCELLED);
     awaitRequest("POST reset");
     assertThat(server.requests()).contains("POST stop", "DELETE faults");
+  }
+
+  @Test
+  void cancelArrivingAsRunEntersVerifyingIsIgnored() throws Exception {
+    // 취소 API 가 RUNNING 을 본 뒤 실행 스레드가 VERIFYING 으로 들어가고, 그다음 취소 신호가 늦게 닿는 경우를 흉내 낸다.
+    // VERIFYING 은 취소를 받지 않는다(기능 명세 §4.2).
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    AtomicReference<ExperimentOrchestrator> ref = new AtomicReference<>();
+    RunSseHub lateCancel =
+        new RunSseHub() {
+          @Override
+          public void publishState(UUID runId, RunStateEvent event) {
+            if (event.getState() == RunState.VERIFYING) {
+              ref.get().require(runId).requestCancel();
+            }
+            super.publishState(runId, event);
+          }
+        };
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties(), lateCancel);
+    ref.set(orchestrator);
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.COMPLETED);
+  }
+
+  @Test
+  void cancelDuringVerifyingIsRejected() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    server.taskStates("verify", "RUNNING", "RUNNING", "RUNNING", "RUNNING", "SUCCEEDED");
+    ExperimentOrchestrator orchestrator =
+        newOrchestrator(fastProperties().withVerifyTimeout(Duration.ofSeconds(5)));
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+    awaitState(orchestrator, runId, RunState.VERIFYING);
+
+    assertThatThrownBy(() -> orchestrator.cancelRun(runId))
+        .isInstanceOf(ErrorResponseException.class);
+    assertThat(awaitTerminal(orchestrator, runId).getState()).isEqualTo(RunState.COMPLETED);
   }
 
   @Test
@@ -458,13 +502,17 @@ class ExperimentOrchestratorTest {
   }
 
   private ExperimentOrchestrator newOrchestrator(TestProperties testProperties) {
+    return newOrchestrator(testProperties, new RunSseHub());
+  }
+
+  private ExperimentOrchestrator newOrchestrator(TestProperties testProperties, RunSseHub sseHub) {
     ExperimentProperties properties = testProperties.build(server.baseUrl());
     var http = ExperimentHttpConfig.restClient(properties);
     @SuppressWarnings("unchecked")
     ObjectProvider<DiscoveryClient> provider = mock(ObjectProvider.class);
     String url = server.baseUrl();
     ScenarioRegistryService registry = new ScenarioRegistryService(provider, http, url, url, "");
-    return new ExperimentOrchestrator(registry, new RunSseHub(), store, properties, http);
+    return new ExperimentOrchestrator(registry, sseHub, store, properties, http);
   }
 
   private static UUID createRun(ExperimentOrchestrator orchestrator, CreateRunsRequest request) {
