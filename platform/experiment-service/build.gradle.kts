@@ -5,7 +5,18 @@ plugins {
 dependencies {
     implementation(project(":platform:scenario-contract"))
     implementation("org.springframework.boot:spring-boot-starter-web")
+    // 실험 · 상태 전이 저장(platform-db). 단순 저장이라 JdbcClient 로 SQL 을 그대로 쓴다(결정 016).
+    implementation("org.springframework.boot:spring-boot-starter-jdbc")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
+    implementation("org.flywaydb:flyway-database-postgresql")
     implementation("org.springframework.cloud:spring-cloud-starter-netflix-eureka-client")
     implementation("org.springframework.cloud:spring-cloud-starter-loadbalancer")
     implementation("org.springframework.cloud:spring-cloud-starter-config")
+    runtimeOnly("org.postgresql:postgresql")
+
+    // Docker 가 없으면 PostgreSQL 이 필요한 테스트(JdbcRunStoreTest, ExperimentServiceApplicationTest)는 건너뛴다. CI 에서는 돈다.
+    testImplementation("org.springframework.boot:spring-boot-testcontainers")
+    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
+    testRuntimeOnly("org.postgresql:postgresql")
 }

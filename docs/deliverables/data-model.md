@@ -306,4 +306,42 @@ erDiagram
 
 ## 5. 플랫폼 DB (`experiment-service`)
 
-`experiment-service` 구현을 시작할 때 쓴다. 실행 이력, 1초 지표, manifest 보관, 허용 목록, 프리셋, 패스키가 들어간다.
+실행 이력, 1초 지표, manifest 보관, 허용 목록, 프리셋, 패스키가 들어간다. 지금은 실행 이력(실험과 상태 전이)만 있다.
+마이그레이션은 `platform/experiment-service/src/main/resources/db/migration/`, 접근은 `JdbcClient`다(결정 016). 단순 저장 · 조회라 JPA 매핑을 두지 않았다.
+접속 설정은 `infra/config-repo/experiment-service.yml`에 있다.
+
+### 5.1 `experiment_run`
+
+실험 하나. 상태가 바뀔 때마다 덮어쓴다. 서비스가 뜰 때 모두 읽어 메모리에 올리고, 읽기 API는 메모리에서 답한다.
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| `run_id` | uuid | PK |
+| `batch_id` | uuid | 반복 묶음 |
+| `scenario_id` | varchar(64) | manifest id |
+| `state` | varchar(16) | `RunState` |
+| `created_at` | timestamptz | 실행 요청 시각. 목록 정렬 기준 |
+| `updated_at` | timestamptz | 마지막 저장 시각 |
+| `detail` | jsonb | 계약의 `RunDetail` 전체(설정, 장애, 요약, 검증 결과, 종료 사유) |
+
+- 상세를 컬럼으로 나누지 않고 `RunDetail` 그대로 둔다. 계약 스키마가 바뀌어도 테이블을 고치지 않는다. 검색 · 비교에 필요한 값이 생기면 그때 컬럼으로 뺀다.
+- 서비스가 다시 뜰 때 끝나지 않은 실험(QUEUED, PREPARING, RUNNING, VERIFYING)은 이어갈 수 없으므로 FAILED(`LOAD_ERROR`, "다시 시작")로 끝낸다. 이미 시작했던 실험은 부하 중지, `DELETE faults`, `reset`을 한 번 부른다.
+
+### 5.2 `run_state_transition`
+
+상태 전이 하나. 지우지 않는다(실험을 지우면 같이 지운다).
+
+| 컬럼 | 타입 | 설명 |
+| --- | --- | --- |
+| `id` | bigint | PK, identity. 같은 실험 안의 순서 |
+| `run_id` | uuid | FK `experiment_run`, `on delete cascade` |
+| `from_state` | varchar(16) null | 처음 등록(QUEUED)이면 비움 |
+| `to_state` | varchar(16) | |
+| `occurred_at` | timestamptz | |
+| `reason_code` | varchar(32) null | 종료 상태로 옮길 때 `EndReason.code` |
+| `reason_message` | text null | 종료 사유 설명 |
+
+### 5.3 아직 없는 것
+
+- 1초 지표: 메모리에만 있어 서비스가 다시 뜨면 `GET /api/runs/{runId}/metrics`가 빈다. 녹화 재생(§4.8)과 비교 화면 전에 테이블을 더한다.
+- manifest 보관, 허용 목록, 프리셋, 패스키: 해당 기능을 만들 때 더한다.

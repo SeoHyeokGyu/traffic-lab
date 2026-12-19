@@ -104,11 +104,16 @@ services:
     networks:
       - default
       - control
-    # Config 의 공통 설정(preferred-networks)을 받은 뒤 Eureka 에 등록해야 해서 둘을 기다린다.
+    # 실험 기록을 platform-db 에 남긴다. 접속 주소는 config-repo/experiment-service.yml 에 있다.
+    environment:
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?infra/.env 에 PLATFORM_DB_PASSWORD 를 넣는다}
+    # Config 의 설정(preferred-networks, datasource)을 받은 뒤 떠야 해서 기다린다.
     depends_on:
       discovery-server:
         condition: service_healthy
       config-server:
+        condition: service_healthy
+      platform-db:
         condition: service_healthy
     healthcheck: *healthcheck
 

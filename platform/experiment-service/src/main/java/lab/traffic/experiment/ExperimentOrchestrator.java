@@ -36,6 +36,7 @@ public class ExperimentOrchestrator {
 
   private final ScenarioRegistryService scenarioRegistry;
   private final RunSseHub sseHub;
+  private final RunStore store;
   private final RunTracker tracker;
   private final RunExecutor executor;
   private final LoadRunnerClient loadRunner;
@@ -47,11 +48,13 @@ public class ExperimentOrchestrator {
   public ExperimentOrchestrator(
       ScenarioRegistryService scenarioRegistry,
       RunSseHub sseHub,
+      RunStore store,
       ExperimentProperties properties,
       RestClient experimentRestClient) {
     this.scenarioRegistry = scenarioRegistry;
     this.sseHub = sseHub;
-    this.tracker = new RunTracker(sseHub);
+    this.store = store;
+    this.tracker = new RunTracker(sseHub, store);
     this.loadRunner = new LoadRunnerClient(experimentRestClient, properties.loadRunnerUrl());
     this.executor =
         new RunExecutor(
@@ -60,7 +63,8 @@ public class ExperimentOrchestrator {
             new ScenarioClient(experimentRestClient),
             loadRunner,
             properties);
-    Thread.ofVirtual().name("experiment-worker").start(this::processQueue);
+    List<RunDetail> abandoned = restorePersistedRuns();
+    Thread.ofVirtual().name("experiment-worker").start(() -> processQueue(abandoned));
   }
 
   public RunBatch createRuns(CreateRunsRequest request) {
@@ -212,7 +216,15 @@ public class ExperimentOrchestrator {
     return tracker.find(runId).map(r -> RunTracker.isTerminal(r.detail().getState())).orElse(true);
   }
 
-  private void processQueue() {
+  private void processQueue(List<RunDetail> abandoned) {
+    try {
+      for (RunDetail detail : abandoned) {
+        executor.cleanUpAbandoned(detail);
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return;
+    }
     while (true) {
       try {
         UUID runId = queue.take();
@@ -227,6 +239,37 @@ public class ExperimentOrchestrator {
         log.error("experiment worker failed", e);
       }
     }
+  }
+
+  /**
+   * platform-db 의 실험을 올린다. 서비스가 다시 뜨면 진행 중이던 실험을 이어갈 수 없으므로 FAILED 로 끝낸다. 이미 시작했던 실험은 돌려주어 작업 스레드가
+   * 부하 · 장애 · 대상 데이터를 정리하게 한다.
+   */
+  private List<RunDetail> restorePersistedRuns() {
+    List<RunDetail> persisted;
+    try {
+      persisted = store.findAll();
+    } catch (RuntimeException e) {
+      log.error("loading runs from platform-db failed; starting with no history", e);
+      return List.of();
+    }
+    EndReason reason =
+        new EndReason(EndReason.CodeEnum.LOAD_ERROR)
+            .message("experiment-service 가 다시 시작돼 실험을 이어갈 수 없습니다.");
+    List<RunDetail> started = new ArrayList<>();
+    for (RunDetail detail : persisted) {
+      StoredRun stored = new StoredRun(detail, null);
+      tracker.restore(stored);
+      RunState state = detail.getState();
+      if (RunTracker.isTerminal(state)) {
+        continue;
+      }
+      tracker.finish(stored, RunState.FAILED, reason);
+      if (state != RunState.QUEUED) {
+        started.add(detail);
+      }
+    }
+    return started;
   }
 
   private void stopLoadRunner(UUID runId) {

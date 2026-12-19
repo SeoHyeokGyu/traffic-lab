@@ -1,6 +1,7 @@
 package lab.traffic.experiment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.mock;
 
 import java.time.Duration;
@@ -32,6 +33,7 @@ class ExperimentOrchestratorTest {
   private static final Duration WAIT = Duration.ofSeconds(8);
 
   private FakeScenarioServer server;
+  private final InMemoryRunStore store = new InMemoryRunStore();
 
   @AfterEach
   void tearDown() {
@@ -269,6 +271,96 @@ class ExperimentOrchestratorTest {
     assertThat(latency.getP99()).isEqualTo(100.0);
   }
 
+  @Test
+  void persistsRunAndEveryStateTransition() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+    awaitTerminal(orchestrator, runId);
+
+    assertThat(store.findAll())
+        .singleElement()
+        .satisfies(
+            d -> {
+              assertThat(d.getState()).isEqualTo(RunState.COMPLETED);
+              assertThat(d.getSummary()).isNotNull();
+            });
+    List<RunStore.RunTransition> transitions = store.findTransitions(runId);
+    assertThat(transitions)
+        .extracting(RunStore.RunTransition::from, RunStore.RunTransition::to)
+        .containsExactly(
+            tuple(null, RunState.QUEUED),
+            tuple(RunState.QUEUED, RunState.PREPARING),
+            tuple(RunState.PREPARING, RunState.RUNNING),
+            tuple(RunState.RUNNING, RunState.VERIFYING),
+            tuple(RunState.VERIFYING, RunState.COMPLETED));
+    assertThat(transitions.getLast().reason().getCode()).isEqualTo(EndReason.CodeEnum.COMPLETED);
+    assertThat(transitions).allSatisfy(t -> assertThat(t.occurredAt()).isNotNull());
+  }
+
+  @Test
+  void cancelledQueuedRunRecordsSingleTerminalTransition() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    server.taskStates("prepare", "RUNNING");
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    var batch = orchestrator.createRuns(ticketingRequest(List.of()).repeat(2));
+    UUID queued = batch.getRuns().get(1).getRunId();
+    orchestrator.cancelRun(queued);
+
+    assertThat(store.findTransitions(queued))
+        .extracting(RunStore.RunTransition::to)
+        .containsExactly(RunState.QUEUED, RunState.CANCELLED);
+  }
+
+  @Test
+  void restartLoadsHistoryAndFailsUnfinishedRuns() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    ExperimentOrchestrator first = newOrchestrator(fastProperties());
+    UUID completed = createRun(first, ticketingRequest(List.of()));
+    awaitTerminal(first, completed);
+    RunDetail running =
+        new RunDetail(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            "ticketing",
+            new StrategySelection("seat-hold", "no-lock"),
+            RunState.RUNNING,
+            "operator",
+            java.time.OffsetDateTime.now(),
+            ticketingRequest(List.of()).getRun(),
+            "2026-12-05.2");
+    store.save(running);
+    int resetsBefore = (int) server.requests().stream().filter("POST reset"::equals).count();
+
+    ExperimentOrchestrator restarted = newOrchestrator(fastProperties());
+
+    RunDetail recovered = awaitTerminal(restarted, running.getRunId());
+    assertThat(recovered.getState()).isEqualTo(RunState.FAILED);
+    assertThat(recovered.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.LOAD_ERROR);
+    assertThat(restarted.getRun(completed).orElseThrow().getState()).isEqualTo(RunState.COMPLETED);
+    assertThat(restarted.listRuns(0, 20).getTotal()).isEqualTo(2);
+    assertThat(store.findTransitions(running.getRunId()))
+        .extracting(RunStore.RunTransition::from, RunStore.RunTransition::to)
+        .containsExactly(tuple(RunState.RUNNING, RunState.FAILED));
+    awaitCount("POST reset", resetsBefore + 1);
+    assertThat(server.requests()).contains("POST stop", "DELETE faults");
+  }
+
+  @Test
+  void deleteRunRemovesItFromStore() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+    awaitTerminal(orchestrator, runId);
+
+    orchestrator.deleteRun(runId);
+
+    assertThat(store.findAll()).isEmpty();
+    assertThat(orchestrator.getRun(runId)).isEmpty();
+  }
+
   // --- helpers ---
 
   static TestProperties fastProperties() {
@@ -307,7 +399,7 @@ class ExperimentOrchestratorTest {
     ObjectProvider<DiscoveryClient> provider = mock(ObjectProvider.class);
     String url = server.baseUrl();
     ScenarioRegistryService registry = new ScenarioRegistryService(provider, http, url, url, "");
-    return new ExperimentOrchestrator(registry, new RunSseHub(), properties, http);
+    return new ExperimentOrchestrator(registry, new RunSseHub(), store, properties, http);
   }
 
   private static UUID createRun(ExperimentOrchestrator orchestrator, CreateRunsRequest request) {
@@ -387,6 +479,16 @@ class ExperimentOrchestratorTest {
       Thread.sleep(5);
     }
     assertThat(orchestrator.getRun(runId).orElseThrow().getState()).isEqualTo(state);
+  }
+
+  private void awaitCount(String request, int count) throws InterruptedException {
+    long deadline = System.nanoTime() + WAIT.toNanos();
+    while (server.requests().stream().filter(request::equals).count() < count
+        && System.nanoTime() < deadline) {
+      Thread.sleep(5);
+    }
+    assertThat(server.requests().stream().filter(request::equals).count())
+        .isGreaterThanOrEqualTo(count);
   }
 
   private void awaitRequest(String request) throws InterruptedException {
