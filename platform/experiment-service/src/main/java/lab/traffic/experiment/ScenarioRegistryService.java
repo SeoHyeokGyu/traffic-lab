@@ -32,11 +32,12 @@ public class ScenarioRegistryService {
 
   public ScenarioRegistryService(
       ObjectProvider<DiscoveryClient> discoveryClientProvider,
+      RestClient experimentRestClient,
       @Value("${experiment.scenario-urls.subscription:}") String subscriptionUrl,
       @Value("${experiment.scenario-urls.ticketing:}") String ticketingUrl,
       @Value("${experiment.scenario-urls.sample:}") String sampleUrl) {
     this.discoveryClientProvider = discoveryClientProvider;
-    this.restClient = RestClient.builder().build();
+    this.restClient = experimentRestClient;
     Map<String, String> urls = new LinkedHashMap<>();
     if (!subscriptionUrl.isBlank()) urls.put("subscription", trimSlash(subscriptionUrl));
     if (!ticketingUrl.isBlank()) urls.put("ticketing", trimSlash(ticketingUrl));

@@ -1,0 +1,7 @@
+# 실험 실행 서비스. 실험과 상태 전이를 platform-db 에 남긴다(결정 004, 016, data-model.md §5).
+# 비밀번호는 컨테이너 환경 변수 PLATFORM_DB_PASSWORD 로 받는다.
+spring:
+  datasource:
+    url: jdbc:postgresql://platform-db:5432/platform
+    username: platform
+    password: ${PLATFORM_DB_PASSWORD}

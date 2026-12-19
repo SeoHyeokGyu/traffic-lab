@@ -60,11 +60,11 @@ services:
     ports:
       - "127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"
     # 부하용 Gateway 는 이 gateway 다(결정 018). Eureka 로 대상 서비스를 찾으므로 기본 네트워크에도 붙는다.
-    # 기본 네트워크를 먼저 붙여(priority) Eureka 에 기본 네트워크 IP 가 등록되게 한다. 그래야 Prometheus 가 수집한다.
+    # IP 가 둘이라 Eureka 에 기본 네트워크 IP 가 등록되도록 config-repo/application.yml 의
+    # spring.cloud.inetutils.preferred-networks 로 고른다. 아래 networks.default 의 서브넷과 맞춘다.
     networks:
-      default:
-        priority: 100
-      load:
+      - default
+      - load
     depends_on:
       discovery-server:
         condition: service_healthy
@@ -100,15 +100,24 @@ services:
       args:
         MODULE: platform/experiment-service
     image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/experiment-service:${IMAGE_TAG:-dev}
+    # gateway 와 같이 IP 가 둘이다. 기본 네트워크 IP 로 등록하는 방법은 gateway 주석을 본다.
     networks:
-      default:
-        priority: 100
-      control:
+      - default
+      - control
+    # 실험 기록을 platform-db 에 남긴다. 접속 주소는 config-repo/experiment-service.yml 에 있다.
+    environment:
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?infra/.env 에 PLATFORM_DB_PASSWORD 를 넣는다}
+    # Config 의 설정(preferred-networks, datasource)을 받은 뒤 떠야 해서 기다린다.
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      config-server:
+        condition: service_healthy
+      platform-db:
+        condition: service_healthy
     healthcheck: *healthcheck
 
-  # 부하 생성기 (결정 017 · 018). 모듈 platform/load-runner 는 B 가 만든다. 그 전에는 profile 로 꺼 둔다.
-  # deploy.sh 는 config --services 로 빌드할 서비스를 고르고, 이 profile 은 서버 COMPOSE_PROFILES 에 없으므로 빌드하지 않는다.
-  # 모듈이 생기면 서버 infra/.env 의 COMPOSE_PROFILES 에 load-runner 를 더한다.
+  # 부하 생성기 (결정 017 · 018). 모듈 platform/load-runner 는 B 가 만든다. 기본으로 뜬다(PR #27 에서 profile 을 뺐다).
   # load · control 에만 붙는다. 기본 네트워크, Eureka, Config, 호스트 포트를 쓰지 않는다. Prometheus 도 수집하지 않는다.
   load-runner:
     build:
@@ -164,10 +173,17 @@ services:
       timeout: 5s
       retries: 6
 
-# 결정 018. 둘 다 internal 이라 밖(인터넷)으로 나가지 못한다.
+# 결정 018. load · control 은 internal 이라 밖(인터넷)으로 나가지 못한다.
+#   default: 나머지 모두. 서브넷을 고정해 Eureka 등록 IP 를 고르는 기준(config-repo/application.yml)으로 쓴다.
+#            Docker 기본 주소 풀(172.17~31.x, 192.168.x) 밖에서 골라 자동 할당 네트워크와 겹치지 않게 했다.
+#            바꾸면 config-repo/application.yml 의 preferred-networks 도 같이 바꾼다.
 #   load: load-runner 와 부하용 gateway 만
 #   control: load-runner 와 experiment-service 만
 networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.201.0.0/24
   load:
     internal: true
   control:

@@ -1,8 +1,13 @@
 spring:
   application:
     name: experiment-service
+  # datasource 등 운영 설정이 config-repo 에만 있으므로 Config Server 없이 뜨지 않는다(gateway 와 같다).
+  # 테스트는 CONFIG_SERVER_IMPORT 로 optional 을 붙인다. 필수 import 는 spring.cloud.config.enabled=false 로도 끌 수 없다.
   config:
-    import: optional:configserver:http://config-server:8888
+    import: ${CONFIG_SERVER_IMPORT:configserver:http://config-server:8888}
+  cloud:
+    config:
+      fail-fast: true
   jackson:
     default-property-inclusion: non_null
   threads:
@@ -26,5 +31,6 @@ eureka:
     service-url:
       defaultZone: ${EUREKA_URL:http://discovery-server:8761/eureka/}
 
+# 제한 시간 · 조회 간격(experiment.*-timeout, poll-interval 등)의 기본값과 뜻은 ExperimentProperties 에 있다.
 experiment:
   load-runner-url: ${LOAD_RUNNER_URL:http://load-runner:8080}
