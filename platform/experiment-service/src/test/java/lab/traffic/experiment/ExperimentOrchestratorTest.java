@@ -104,6 +104,20 @@ class ExperimentOrchestratorTest {
   }
 
   @Test
+  void loadRunnerStartTimeoutStillSendsStop() throws Exception {
+    // load-runner 가 부하는 시작했지만 응답이 읽기 제한 시간(0.8초)을 넘긴다.
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).delay("/start", 2_000);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+
+    RunDetail detail = awaitTerminal(orchestrator, runId);
+    assertThat(detail.getState()).isEqualTo(RunState.FAILED);
+    assertThat(detail.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.LOAD_ERROR);
+    awaitRequest("POST stop");
+  }
+
+  @Test
   void unresponsiveTargetTimesOutInsteadOfHanging() throws Exception {
     server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).delay("/prepare", 5_000);
     ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
@@ -169,6 +183,8 @@ class ExperimentOrchestratorTest {
     UUID runId = createRun(orchestrator, ticketingRequest(List.of(errorRateFault(1)), 0, 5));
 
     awaitRequest("PUT faults");
+    // 서버가 PUT 을 받은 뒤 실행 스레드가 적용 시각을 남기기까지 틈이 있다. 실제 load-runner 는 3초 지표를 3초 뒤에 보낸다.
+    Thread.sleep(200);
     orchestrator.acceptLoadRunnerMetrics(runId, sample(runId, 3, 10, 5.0, 5.0, 5.0));
     orchestrator.markLoadRunnerComplete(runId);
 

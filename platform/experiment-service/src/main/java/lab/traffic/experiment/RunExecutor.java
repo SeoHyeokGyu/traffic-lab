@@ -217,9 +217,11 @@ final class RunExecutor {
     private void runLoad() throws InterruptedException {
       tracker.advance(run, RunState.RUNNING);
       checkpoint();
-      loadRunner.start(detail);
+      // 응답을 못 받아도(읽기 제한 시간 초과) load-runner 는 부하를 시작했을 수 있다. 정리가 stop 을 꼭 보내도록 먼저 표시한다(stop
+      // 은 몇 번 보내도 안전하다).
       loadStarted = true;
       loadStartNanos = System.nanoTime();
+      loadRunner.start(detail);
       long deadline = loadStartNanos + loadDuration().plus(properties.runningGrace()).toNanos();
       while (!run.loadFinished()) {
         checkpoint();

@@ -51,6 +51,7 @@ final class FakeScenarioServer implements AutoCloseable {
         "/control/runs/",
         exchange -> {
           record(exchange);
+          applyDelay(exchange.getRequestURI().getPath());
           respond(exchange, 202, "{\"running\":true}");
         });
     server.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
@@ -104,15 +105,7 @@ final class FakeScenarioServer implements AutoCloseable {
     String method = exchange.getRequestMethod();
     String task = path.substring(path.lastIndexOf('/') + 1);
     String runId = path.split("/")[4];
-    for (var entry : delayMillis.entrySet()) {
-      if (path.endsWith(entry.getKey())) {
-        try {
-          Thread.sleep(entry.getValue());
-        } catch (InterruptedException e) {
-          Thread.currentThread().interrupt();
-        }
-      }
-    }
+    applyDelay(path);
     switch (task) {
       case "status" ->
           respond(
@@ -147,6 +140,18 @@ final class FakeScenarioServer implements AutoCloseable {
       default -> respond(exchange, 404, "{}");
     }
     onRequest.accept(request);
+  }
+
+  private void applyDelay(String path) {
+    for (var entry : delayMillis.entrySet()) {
+      if (path.endsWith(entry.getKey())) {
+        try {
+          Thread.sleep(entry.getValue());
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+      }
+    }
   }
 
   private String nextState(String task) {
