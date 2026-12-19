@@ -182,7 +182,10 @@ jobs:
   # build 가 images 의 결과까지 모아 본다. 문서만 바뀐 커밋은 images 가 건너뛰어 build 는 통과하므로 deploy 출력으로 거른다.
   deploy:
     needs: [changes, build]
-    if: github.ref == 'refs/heads/main' && needs.changes.outputs.deploy == 'true'
+    # 앞 job(backend · frontend)이 건너뛰어지면 기본 조건 success()가 거짓이 되어 deploy 도 건너뛴다. 그래서 build 결과를 직접 본다.
+    if: >-
+      !cancelled() && needs.build.result == 'success'
+      && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
