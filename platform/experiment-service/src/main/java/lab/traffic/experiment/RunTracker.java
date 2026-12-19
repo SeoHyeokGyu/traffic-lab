@@ -1,5 +1,6 @@
 package lab.traffic.experiment;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.Map;
@@ -24,6 +25,9 @@ final class RunTracker {
 
   private static final Set<RunState> TERMINAL =
       Set.of(RunState.COMPLETED, RunState.CANCELLED, RunState.ABORTED, RunState.FAILED);
+
+  private static final int TERMINAL_SAVE_ATTEMPTS = 3;
+  private static final Duration TERMINAL_SAVE_BACKOFF = Duration.ofMillis(100);
 
   private final Map<UUID, StoredRun> runs = new ConcurrentHashMap<>();
   private final RunSseHub sseHub;
@@ -111,17 +115,43 @@ final class RunTracker {
     }
   }
 
+  /**
+   * 종료 상태는 몇 번 더 저장해 본다. 남지 않으면 다시 뜰 때 진행 중으로 읽혀 FAILED 로 덮인다. 실험 잠금 안에서 부르므로 기다림은 짧게 둔다(취소 · 킬
+   * 스위치가 같은 잠금을 쓴다).
+   */
   private void persist(RunDetail detail, RunTransition transition) {
+    int attempts = isTerminal(transition.to()) ? TERMINAL_SAVE_ATTEMPTS : 1;
+    for (int attempt = 1; ; attempt++) {
+      try {
+        store.saveWithTransition(detail, transition);
+        return;
+      } catch (RuntimeException e) {
+        if (attempt >= attempts || !sleepBeforeRetry(attempt)) {
+          log.error(
+              "run {}: saving {} -> {} to platform-db failed",
+              detail.getRunId(),
+              transition.from(),
+              transition.to(),
+              e);
+          return;
+        }
+        log.warn(
+            "run {}: saving {} -> {} failed, retrying: {}",
+            detail.getRunId(),
+            transition.from(),
+            transition.to(),
+            e.getMessage());
+      }
+    }
+  }
+
+  private static boolean sleepBeforeRetry(int attempt) {
     try {
-      store.save(detail);
-      store.recordTransition(transition);
-    } catch (RuntimeException e) {
-      log.error(
-          "run {}: saving {} -> {} to platform-db failed",
-          detail.getRunId(),
-          transition.from(),
-          transition.to(),
-          e);
+      Thread.sleep(TERMINAL_SAVE_BACKOFF.multipliedBy(attempt));
+      return true;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
     }
   }
 }

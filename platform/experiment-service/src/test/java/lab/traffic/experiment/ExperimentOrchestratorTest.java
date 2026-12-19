@@ -347,6 +347,24 @@ class ExperimentOrchestratorTest {
   }
 
   @Test
+  void retriesTerminalStateSaveAfterTransientDbFailure() throws Exception {
+    // 종료 상태가 저장되지 않으면 다시 뜰 때 진행 중으로 읽혀 COMPLETED 실험이 FAILED 로 덮인다.
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+    store.failTerminalSaves(1);
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+    awaitTerminal(orchestrator, runId);
+
+    long deadline = System.nanoTime() + WAIT.toNanos();
+    while (store.findTransitions(runId).getLast().to() != RunState.COMPLETED
+        && System.nanoTime() < deadline) {
+      Thread.sleep(20);
+    }
+    assertThat(store.findTransitions(runId).getLast().to()).isEqualTo(RunState.COMPLETED);
+  }
+
+  @Test
   void cancelledQueuedRunRecordsSingleTerminalTransition() throws Exception {
     server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
     server.taskStates("prepare", "RUNNING");

@@ -1,6 +1,7 @@
 package lab.traffic.experiment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
@@ -20,6 +21,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -42,7 +44,11 @@ class JdbcRunStoreTest {
         new DriverManagerDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
     Flyway.configure().dataSource(dataSource).load().migrate();
-    store = new JdbcRunStore(JdbcClient.create(dataSource), JsonMapper.builder().build());
+    store =
+        new JdbcRunStore(
+            JdbcClient.create(dataSource),
+            JsonMapper.builder().build(),
+            new DataSourceTransactionManager(dataSource));
   }
 
   @Test
@@ -74,6 +80,31 @@ class JdbcRunStoreTest {
             org.assertj.core.groups.Tuple.tuple(RunState.QUEUED, RunState.CANCELLED));
     assertThat(store.findTransitions(detail.getRunId()).getLast().reason().getMessage())
         .isEqualTo("취소");
+  }
+
+  @Test
+  void saveWithTransitionRollsBackDetailWhenTransitionFails() {
+    RunDetail detail = run();
+    // 없는 실험을 가리키는 전이는 외래 키 때문에 실패한다.
+    RunTransition orphan =
+        new RunTransition(UUID.randomUUID(), null, RunState.QUEUED, OffsetDateTime.now(), null);
+
+    assertThatThrownBy(() -> store.saveWithTransition(detail, orphan))
+        .isInstanceOf(RuntimeException.class);
+
+    assertThat(store.findAll()).noneMatch(r -> r.getRunId().equals(detail.getRunId()));
+  }
+
+  @Test
+  void saveWithTransitionStoresBoth() {
+    RunDetail detail = run();
+
+    store.saveWithTransition(
+        detail,
+        new RunTransition(detail.getRunId(), null, RunState.QUEUED, OffsetDateTime.now(), null));
+
+    assertThat(store.findAll()).anyMatch(r -> r.getRunId().equals(detail.getRunId()));
+    assertThat(store.findTransitions(detail.getRunId())).hasSize(1);
   }
 
   @Test

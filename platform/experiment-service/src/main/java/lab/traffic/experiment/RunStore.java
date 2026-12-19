@@ -15,6 +15,9 @@ interface RunStore {
 
   void recordTransition(RunTransition transition);
 
+  /** 상세와 전이를 함께 남긴다. 둘 중 하나만 남지 않게 한 트랜잭션으로 한다. */
+  void saveWithTransition(RunDetail detail, RunTransition transition);
+
   /** 만든 순서대로 모든 실험. */
   List<RunDetail> findAll();
 

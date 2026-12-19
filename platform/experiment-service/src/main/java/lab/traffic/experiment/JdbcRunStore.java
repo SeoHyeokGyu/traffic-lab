@@ -8,6 +8,8 @@ import lab.traffic.contract.model.RunDetail;
 import lab.traffic.contract.model.RunState;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -19,10 +21,21 @@ class JdbcRunStore implements RunStore {
 
   private final JdbcClient jdbc;
   private final JsonMapper json;
+  private final TransactionTemplate transaction;
 
-  JdbcRunStore(JdbcClient jdbc, JsonMapper json) {
+  JdbcRunStore(JdbcClient jdbc, JsonMapper json, PlatformTransactionManager transactionManager) {
     this.jdbc = jdbc;
     this.json = json;
+    this.transaction = new TransactionTemplate(transactionManager);
+  }
+
+  @Override
+  public void saveWithTransition(RunDetail detail, RunTransition transition) {
+    transaction.executeWithoutResult(
+        status -> {
+          save(detail);
+          recordTransition(transition);
+        });
   }
 
   @Override
