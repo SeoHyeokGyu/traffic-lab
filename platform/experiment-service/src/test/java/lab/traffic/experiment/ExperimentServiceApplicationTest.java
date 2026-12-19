@@ -17,6 +17,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @EnabledIf("lab.traffic.experiment.DockerCheck#enabled")
 @SpringBootTest(
     properties = {
+      // application.yml 의 Config Server import 는 필수라 optional 로 바꿔야 Config Server 없이 뜬다.
+      "CONFIG_SERVER_IMPORT=optional:configserver:",
       "spring.cloud.config.enabled=false",
       "eureka.client.enabled=false",
       "experiment.load-runner-url=http://127.0.0.1:1"
