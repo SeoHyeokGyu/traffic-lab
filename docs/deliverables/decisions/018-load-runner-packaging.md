@@ -57,10 +57,15 @@
 
 - 부하용 Gateway는 따로 띄우지 않고 기존 `gateway`를 `load`에도 붙인다. 따로 띄워도 Eureka 때문에 기본 네트워크에 붙어 관리 포트 9090이 `load`에서 닿는 것은 같고, 메모리만 더 든다(결정 019).
 - `load`와 `control`은 `internal` 네트워크다. 밖(인터넷)으로 나가지 못한다.
-- `gateway`는 IP 두 개를 가진다. Eureka에 `load` 쪽 IP가 등록되면 Prometheus가 수집하지 못하므로 기본 네트워크를 먼저 붙인다(`priority`).
-- `load-runner` 서비스는 모듈이 생길 때까지 profile `load-runner`로 꺼 둔다. 환경 변수 이름은 아래처럼 확정했고, `load-runner`는 이 이름으로 설정을 읽는다.
+- `gateway`와 `experiment-service`는 IP 두 개를 가진다. Eureka에 `load` · `control` 쪽 IP가 등록되면 Prometheus가 수집하지 못하고 Gateway 라우팅도 깨진다. 기본 네트워크의 서브넷을 Compose에 고정하고(`10.201.0.0/24`), Config의 공통 설정 `spring.cloud.inetutils.preferred-networks`로 그 서브넷의 IP를 고른다.
+- `load-runner` 서비스는 기본으로 뜬다(아래 변경 기록). 환경 변수 이름은 아래처럼 확정했고, `load-runner`는 이 이름으로 설정을 읽는다.
 - 환경 변수: `LOAD_TARGET_BASE_URL`(부하 대상, `http://gateway:8080`), `CONTROL_PORT`(`experiment-service`가 제어 API를 부르는 포트), `EXPERIMENT_SERVICE_URL`(1초 집계를 보낼 곳).
 
 ## 다시 볼 조건
 
 시나리오가 늘어 이미지 재빌드가 부담이 되거나, 시나리오 코드를 서버에서 바로 바꿔야 할 일이 생기면 다시 본다.
+
+## 변경 기록
+
+- 3주차 (PR #27): `load-runner` 모듈이 생겨 profile을 빼고 기본으로 띄운다. 처음에는 모듈이 생길 때까지 profile `load-runner`로 꺼 두었다.
+- 3주차 (2026-12-19): 네트워크가 둘인 컨테이너가 기본 네트워크 IP로 등록되게 하던 Compose `priority`가 듣지 않았다. `experiment-service`가 `control` 쪽 IP로 등록돼 Prometheus 수집이 시간 초과로 실패했다. 기본 네트워크 서브넷을 고정하고 `preferred-networks`로 고르는 방식으로 바꿨다.
