@@ -48,7 +48,7 @@ gantt
 | # | A 주차 | B · C 주차 | 마일스톤 | 목표 | 상태 |
 | --- | --- | --- | --- | --- | --- |
 | M1 | 1~2 | 2~3 | 설계 · 인프라 | 만들 것을 합의하고 인프라와 화면 뼈대를 배포한다 | 진행 중 |
-| M2 | 3~4 | 4~5 | 시나리오 시작 | 세 시나리오가 계약 위에서 돌기 시작한다 | 시작 전 |
+| M2 | 3~4 | 4~5 | 시나리오 시작 | 세 시나리오가 계약 위에서 돌기 시작한다 | 진행 중 |
 | M3 | 5~7 | 6~8 | MVP (1차 데모) | 화면에서 시나리오 하나를 실행한다 | 시작 전 |
 | M4 | 8~10 | 9~11 | 시나리오 완성 | 세 시나리오를 실행하고 비교한다 | 시작 전 |
 | M5 | 11~12 | 12~13 | 관측 · 검증 | 비교 결과를 믿을 수 있게 한다 | 시작 전 |
@@ -86,11 +86,11 @@ gantt
 - [x] `main`에 반영하면 프런트엔드가 빌드돼 서버에 자동 배포됨
 
 **B**
-- [x] 프런트엔드 뼈대(Vite, 라우팅, 공통 레이아웃)가 서버에 배포됨(배포 파이프라인은 A). 화면 목록(§6)의 S-01 ~ S-10 경로가 빈 페이지로 열림
+- [x] 프런트엔드 뼈대(Vite, 라우팅, 공통 레이아웃)가 서버에 배포됨(배포 파이프라인은 A). 화면 목록(§6)의 S-01 ~ S-10 경로가 빈 페이지로 열림 (S-09 로그인 경로는 #18에서 뺌. 로그인 화면은 M3 A 항목)
 - [ ] 실험 설정(S-03), 실행 모니터(S-04), 결과 상세(S-05)의 와이어프레임이 `docs/deliverables/wireframes/`에 있음
 - [x] 목업 데이터로 실험 설정 화면 틀이 동작함. 공통 설정(§4.1)을 입력하고 허용 범위를 벗어나면 막힘
 - [x] 부하 생성기 설정 형식(공통 설정, 부하 방식 두 가지, 부하 모양 "증가 → 유지"와 "마감 몰림")이 계약 문서에 들어감. 특정 도구 용어 없이 플랫폼 형식으로 씀(결정 017)
-- [x] 실험 결과 보고서 양식(`docs/deliverables/results/TEMPLATE.md`)
+- [ ] 실험 결과 보고서 양식(`docs/deliverables/results/TEMPLATE.md`) (파일 없음, 2026-12-22 확인)
 
 **C**
 - [x] 장애 조건 설정 형식(종류, 대상, 값, 시작 시점, 지속 시간)이 계약 문서에 들어감
@@ -109,6 +109,7 @@ gantt
 - 2주차: `main` 브랜치 보호는 플랜 변경이나 공개 전까지 팀 약속으로 유지하기로 정함(결정 기록 014)
 - 2주차: `ticketing-service` 뼈대와 대상 서비스 Compose 공통 틀(`infra/compose.scenarios.yaml`)을 붙임. 붙이는 방법은 [대상 서비스 붙이기](design/target-services.md)에 정리함(PR #21)
 - 3주차: C의 장애 조건 계약 반영([`fault-condition-contract.md`](deliverables/fault-condition-contract.md))과 비교 화면 결과 요약 형식 초안([`comparison-summary-format.md`](deliverables/comparison-summary-format.md))을 작성함. A · B 검토 전이라 PR로 올려 확인받음
+- 4주차: 보고서 양식(`results/TEMPLATE.md`) 항목의 체크를 풂. 어느 브랜치에도 파일이 없음(2026-12-22 확인). [산출물 목록](deliverables/README.md)의 같은 항목은 이 문서에서 고치지 않음
 
 ## M2. 시나리오 시작 (3~4주차)
 
@@ -128,24 +129,24 @@ gantt
 - [ ] 실행 가이드(`docs/deliverables/setup.md`)에 각자 서비스를 띄우는 방법을 적음. 작성자가 아닌 사람이 문서만 보고 띄워 봄
 
 **A**
-- [ ] `experiment-service`가 실행 요청을 받아 상태 흐름(§4.2)대로 진행함. 스텁 시나리오로 QUEUED → PREPARING → RUNNING → VERIFYING → COMPLETED를 거치고, 각 상태 전이가 기록됨
-- [ ] 실행 중에 두 번째 요청을 보내면 QUEUED로 기다렸다가 앞 실험이 끝난 뒤 실행됨
-- [ ] 취소 요청을 받으면 CANCELLED로 끝나고 `reset`이 호출됨
-- [ ] 실시간 차트 컴포넌트가 목업 SSE(1초 간격)를 받아 TPS와 지연 p99를 그림
+- [x] `experiment-service`가 실행 요청을 받아 상태 흐름(§4.2)대로 진행함. 스텁 시나리오로 QUEUED → PREPARING → RUNNING → VERIFYING → COMPLETED를 거치고, 각 상태 전이가 기록됨 (`RunExecutor`, `ExperimentOrchestratorTest` `persistsRunAndEveryStateTransition`, PR #32 · #34)
+- [x] 실행 중에 두 번째 요청을 보내면 QUEUED로 기다렸다가 앞 실험이 끝난 뒤 실행됨 (`waitsForResetBeforeStartingNextRun`, PR #32)
+- [x] 취소 요청을 받으면 CANCELLED로 끝나고 `reset`이 호출됨 (`cancelDuring*`, PR #32 · #34)
+- [x] 실시간 차트 컴포넌트가 목업 SSE(1초 간격)를 받아 TPS와 지연 p99를 그림 (B가 목업을 거치지 않고 실제 SSE에 바로 붙임. `useRunStream.ts`, PR #27)
 - [x] 기준 측정 전에 공유 서버에 남을지 전용 서버로 옮길지 정하고 결정 기록을 남김 (결정 012 공유 서버 절, 013)
 - [x] 시나리오 대상 서비스를 Compose에 붙이는 방식(공통 설정, 자원 상한, `target-db` 시나리오 계정 연결)이 있고, `ticketing-service`가 그 방식으로 배포됨. 5.2 · 5.3 서비스도 같은 방식으로 붙일 수 있음 (결정 004, `infra/compose.datastores.yaml`, `infra/target-db/init`)
-- [ ] `load-runner` 컨테이너와 `load` · `control` 네트워크가 Compose에 있음(결정 018). 격리 확인은 M3 항목
+- [x] `load-runner` 컨테이너와 `load` · `control` 네트워크가 Compose에 있음(결정 018). 격리 확인은 M3 항목 (`infra/compose.platform.yaml`, PR #23)
 - [ ] 기준 측정에서 결정 019의 잡음 줄이는 방법(`cpuset` 코어 고정, 실험별 호스트 CPU 기록)을 시험하고 결과를 `baseline.md`에 적음
 - [ ] 기준 측정 결과로 실험 중 Prometheus 수집 주기와 컨테이너 자원 상한을 정함 (결정 007, compose 파일 주석의 "추측" 값)
 - [x] `main` 브랜치 보호 규칙을 정함. GitHub Free 비공개 저장소에서는 쓸 수 없어(결정 014), 플랜을 올리거나 저장소를 공개할 때 정하고, 아니면 팀 약속으로 유지한다고 기록함. 저장소 공개 후 강제 push · 삭제 금지 규칙을 켬(2026-12-19)
 - [ ] 5.1: "락 없음"과 "비관적 락" 좌석 점유 API가 동작하고, `verify`가 중복 판매 수를 돌려줌
 
 **B**
-- [ ] `load-runner`가 가상 스레드로 열린 모델(초당 도착 수 고정)과 닫힌 모델(가상 사용자 수 고정) 부하를 내고, 중단 API로 멈출 수 있음. 끝나면 요청 수와 응답 분류별 건수를 수집함
+- [x] `load-runner`가 가상 스레드로 열린 모델(초당 도착 수 고정)과 닫힌 모델(가상 사용자 수 고정) 부하를 내고, 중단 API로 멈출 수 있음. 끝나면 요청 수와 응답 분류별 건수를 수집함 (`LoadEngine`, PR #27)
 - [x] `load-runner-api` SPI(시나리오 인터페이스, 계측 호출기, 실행 컨텍스트)가 있고, `sample-service`에 매니페스트 id `sample`의 스텁 시나리오(`load` 모듈)를 두어 이를 구현함. B는 시나리오 담당이 `load` 모듈을 시작할 수 있도록 SPI 인터페이스를 B의 M2 첫 주에 먼저 공개함
-- [ ] 부하 생성기 정확도 확인: 도착 간격 오차를 재고, 지연을 예정 시각부터 재는지(coordinated omission 방지) 느린 대상으로 확인함
-- [ ] 실험 설정 화면이 `manifest` 응답을 읽어 시나리오별 설정 항목을 그림
-- [ ] 5.2: "DB에 바로 저장" 접수 API가 동작하고, `verify`가 유실 · 중복 · 마감 후 접수 건수를 돌려줌
+- [ ] 부하 생성기 정확도 확인: 도착 간격 오차를 재고, 지연을 예정 시각부터 재는지(coordinated omission 방지) 느린 대상으로 확인함 (아직 안 함: 지연을 예정 시각이 아니라 실제 전송 시각부터 재고, 실패한 요청의 지연도 백분위에 섞임. `HttpMeasuredClient`, `SecondBucket`)
+- [x] 실험 설정 화면이 `manifest` 응답을 읽어 시나리오별 설정 항목을 그림 (`NewRunPage.tsx`, PR #27)
+- [x] 5.2: "DB에 바로 저장" 접수 API가 동작하고, `verify`가 유실 · 중복 · 마감 후 접수 건수를 돌려줌 (`DirectDbIntakeStrategy`, `SubscriptionVerifier`, PR #26)
 
 **C**
 - [ ] 장애 주입 모듈이 지연과 연결 끊김을 적용 · 해제함. 시작 시점과 지속 시간을 예약할 수 있고, `POST /reset`으로 전체 해제됨
@@ -154,7 +155,11 @@ gantt
 
 **점검 방법:** 스텁 시나리오 실행을 API로 시연하고 상태 전이 기록을 확인한다. 시나리오마다 기준선 전략을 한 번씩 실행해 `verify` 결과를 본다.
 
-**변경 기록:** 없음
+**변경 기록:**
+- 4주차(2026-12-22): 코드와 맞춰 완료 항목을 체크함(A의 상태 흐름 · 대기열 · 취소, 실시간 차트, `load-runner` 컨테이너와 네트워크, B의 부하 생성기 · 설정 화면 · 5.2 접수). 실시간 차트는 목업 단계 없이 실제 SSE로 바로 구현함
+- 4주차: 시나리오 계약을 0.2로 올림(PR #28). 저장소를 공개하고 CI 하나로 합쳐 이미지를 GHCR에 올림(PR #31 · #33)
+- 4주차: `experiment-service`의 Eureka IP와 상태 흐름 오류를 고침(PR #32), 종료 신호가 HTTP 호출을 끊는 경우의 정리와 종료 상태 기록을 고침(PR #34)
+- 4주차: 5.1은 아직 스텁이고, 부하 생성기 정확도는 확인하지 않음
 
 ## M3. MVP, 1차 데모 (5~7주차)
 
@@ -166,7 +171,7 @@ gantt
 **완료 기준**
 
 **A**
-- [ ] 지표가 실험 단위로 1초마다 SSE로 전송되고, 측정부터 화면 표시까지 3초 이내임(§7). 다시 연결하면 그때까지의 지표를 먼저 받음
+- [ ] 지표가 실험 단위로 1초마다 SSE로 전송되고, 측정부터 화면 표시까지 3초 이내임(§7). 다시 연결하면 그때까지의 지표를 먼저 받음 (`Last-Event-ID` 재전송은 서버 `RunsController`와 프런트엔드 `useRunStream.ts`에 이미 있음. 3초 이내 측정과 동작 확인은 남음)
 - [ ] 실험이 도는 동안에는 자동 배포가 실험을 끊지 않음(기다리거나 건너뜀) (`infra/deploy/deploy.sh` NOTE, 결정 013)
 - [ ] 실제 SSE가 붙으면 임시 `/api/dev/ticks`(`DevTickController`)와 프런트엔드 확인용 페이지를 지움
 - [ ] 로그인 전에 도메인을 살지 정함(결정 012). 서비스 자체 로그인을 붙일 때 진입점의 VoidAuth를 뺌
