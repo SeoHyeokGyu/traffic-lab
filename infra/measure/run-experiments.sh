@@ -109,8 +109,8 @@ is_terminal() { [[ "$1" == COMPLETED || "$1" == CANCELLED || "$1" == ABORTED || 
 save_run() {
   fetch -o "$run_prefix.detail.json" "$base_url/api/runs/$active_run" || return 1
   fetch -o "$run_prefix.metrics.json" "$base_url/api/runs/$active_run/metrics" || return 1
-  jq --arg state "$1" --argjson loadStart "${load_start:-null}" --argjson loadEnd "${load_end:-null}" \
-    '. + {state: $state, loadStartEpoch: $loadStart, loadEndEpoch: $loadEnd}' <<< "$run_meta" > "$run_prefix.meta.json"
+  jq --arg runId "$active_run" --arg state "$1" --argjson loadStart "${load_start:-null}" --argjson loadEnd "${load_end:-null}" \
+    '. + {runId: $runId, state: $state, loadStartEpoch: $loadStart, loadEndEpoch: $loadEnd}' <<< "$run_meta" > "$run_prefix.meta.json"
 }
 
 cleanup() {
@@ -170,9 +170,10 @@ unfinished_runs() {
 # 실험을 만들고 ID 를 active_run 에 넣는다. 서버가 만든 뒤 ID 를 알기 전에 신호를 받으면 취소할 수 없으므로,
 # 그 사이에 온 신호는 미뤄 두었다가 처리한다. curl 도 터미널의 Ctrl-C 를 받지 않게 한다.
 create_run() {
-  local request=$1 list response pending=""
+  local request=$1 list unfinished response pending=""
   list="$(fetch "$base_url/api/runs")" || die "GET /api/runs failed"
-  [[ -z "$(unfinished_runs <<< "$list")" ]] || die "another run is not finished; wait for it or cancel it first"
+  unfinished="$(unfinished_runs <<< "$list")" || die "cannot read the run list"
+  [[ -z "$unfinished" ]] || die "another run is not finished; wait for it or cancel it first"
 
   trap 'pending=129' HUP
   trap 'pending=130' INT
