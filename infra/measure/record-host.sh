@@ -44,28 +44,34 @@ milli() { printf -v REPLY '%d.%03d' "$(($1 / 1000))" "$(($1 % 1000))"; }
 # ---- 읽기 ----
 
 declare -A PREV_USAGE=() PREV_THROTTLED=() PREV_THROTTLED_US=() KIND=()
-PREV_TIME=0 PREV_BUSY=0 PREV_SWAPIN=0 PREV_SWAPOUT=0
+PREV_TIME=0 PREV_BUSY=0 PREV_SWAPIN='' PREV_SWAPOUT=''
 
+# 파일은 mapfile 로 한 번에 읽는다. while read 는 줄마다 파일을 되감아 커널이 내용을 다시 만들게 하므로,
+# 느리고 그 사이 값이 바뀌면 줄이 어긋날 수 있다. 못 찾은 값은 0 이 아니라 빈칸으로 둔다.
 read_host() {
-  local key a b c f g rest
+  local line value a b c f g
+  local -a lines=()
   # user nice system idle iowait irq softirq steal. idle · iowait · steal 은 쓴 CPU 가 아니다.
   read -r _ a b c _ _ f g _ < "$PROC_DIR/stat"
   BUSY=$((a + b + c + f + g))
-  MEM_TOTAL=0 MEM_AVAILABLE=0 SWAP_TOTAL=0 SWAP_FREE=0 SWAPIN=0 SWAPOUT=0
-  while read -r key a rest; do
-    case "$key" in
-      MemTotal:) MEM_TOTAL=$a ;;
-      MemAvailable:) MEM_AVAILABLE=$a ;;
-      SwapTotal:) SWAP_TOTAL=$a ;;
-      SwapFree:) SWAP_FREE=$a; break ;;
+  MEM_TOTAL='' MEM_AVAILABLE='' SWAP_TOTAL='' SWAP_FREE='' SWAPIN='' SWAPOUT=''
+  mapfile -t lines < "$PROC_DIR/meminfo"
+  for line in "${lines[@]}"; do
+    value=${line% kB} value=${value##* }
+    case "$line" in
+      MemTotal:*) MEM_TOTAL=$value ;;
+      MemAvailable:*) MEM_AVAILABLE=$value ;;
+      SwapTotal:*) SWAP_TOTAL=$value ;;
+      SwapFree:*) SWAP_FREE=$value; break ;;
     esac
-  done < "$PROC_DIR/meminfo"
-  while read -r key a; do
-    case "$key" in
-      pswpin) SWAPIN=$a ;;
-      pswpout) SWAPOUT=$a; break ;;
+  done
+  mapfile -t lines < "$PROC_DIR/vmstat"
+  for line in "${lines[@]}"; do
+    case "$line" in
+      'pswpin '*) SWAPIN=${line#* } ;;
+      'pswpout '*) SWAPOUT=${line#* }; break ;;
     esac
-  done < "$PROC_DIR/vmstat"
+  done
 }
 
 # 처음 보는 컨테이너가 있을 때만 Docker 에 묻는다. 막 만들어지는 중인 컨테이너도 라벨로 가르도록 -a 를 준다.
@@ -84,15 +90,17 @@ classify() {
 # 컨테이너 하나를 읽어 이전 값과의 차이를 USED(마이크로초), THROTTLED(번), THROTTLED_US 에 넣는다. 모르면 비운다.
 # 읽기에 실패하면 1 을 돌려주고 이전 값을 그대로 둔다. 지우면 다음 간격에 누적값 전체가 한 번에 더해진다.
 read_container() {
-  local id=$1 dir=$2 limit=$3 key value usage='' throttled=0 throttled_us=0 previous
+  local id=$1 dir=$2 limit=$3 line usage='' throttled=0 throttled_us=0 previous
+  local -a lines=()
   USED='' THROTTLED='' THROTTLED_US=''
-  { while read -r key value; do
-      case "$key" in
-        usage_usec) usage=$value; [[ "${KIND[$id]:-}" == other ]] && break ;;
-        nr_throttled) throttled=$value ;;
-        throttled_usec) throttled_us=$value; break ;;
-      esac
-    done < "$dir/cpu.stat"; } 2>/dev/null
+  { mapfile -t lines < "$dir/cpu.stat"; } 2>/dev/null
+  for line in "${lines[@]}"; do
+    case "$line" in
+      'usage_usec '*) usage=${line#* } ;;
+      'nr_throttled '*) throttled=${line#* } ;;
+      'throttled_usec '*) throttled_us=${line#* } ;;
+    esac
+  done
   if [[ -z "$usage" ]]; then
     # 앞 값도 없으면 다음에 읽은 값을 기준으로만 쓴다.
     [[ -d "$dir" && -z "${PREV_USAGE[$id]:-}" ]] && PREV_USAGE[$id]=unknown
@@ -120,19 +128,11 @@ read_container() {
 
 # 한 번 재어 한 줄을 쓴다. 첫 번째 호출은 기준값만 잡고 CPU 칸을 비운다.
 sample() {
-  local now=${EPOCHREALTIME/./} elapsed=0 limit=0 stamp epoch dir id mib_current mib_peak name
+  local now elapsed=0 limit=0 stamp epoch dir id mib_current mib_peak name mem_total mem_available swap_used
   local other_us=0 lab_us=0 other_count=0 lab_count=0 unclassified=0 rows=''
   local host_cpu='' other_cpu='' lab_cpu='' swapin='' swapout='' seconds='' cpu throttled_ms
   local -a unknown=()
   local -A seen=()
-
-  read_host
-  if ((PREV_TIME > 0 && now > PREV_TIME)); then
-    elapsed=$((now - PREV_TIME))
-    limit=$((elapsed * CORES))
-  fi
-  epoch=$((now / 1000000))
-  printf -v stamp '%(%Y-%m-%dT%H:%M:%S%z)T' "$epoch"
 
   for dir in "$CGROUP_DIR"/system.slice/docker-*.scope; do
     [[ -d "$dir" ]] || continue
@@ -147,6 +147,16 @@ sample() {
   for id in "${!KIND[@]}" "${!PREV_USAGE[@]}"; do
     [[ -n "${seen[$id]:-}" ]] || unset "KIND[$id]" "PREV_USAGE[$id]" "PREV_THROTTLED[$id]" "PREV_THROTTLED_US[$id]"
   done
+
+  # Docker 의 답을 기다린 시간이 끼지 않게, 분류를 끝낸 뒤에 시각과 모든 값을 한꺼번에 읽는다.
+  now=${EPOCHREALTIME/./}
+  read_host
+  if ((PREV_TIME > 0 && now > PREV_TIME)); then
+    elapsed=$((now - PREV_TIME))
+    limit=$((elapsed * CORES))
+  fi
+  epoch=$((now / 1000000))
+  printf -v stamp '%(%Y-%m-%dT%H:%M:%S%z)T' "$epoch"
 
   for id in "${!seen[@]}"; do
     dir=${seen[$id]}
@@ -173,12 +183,18 @@ sample() {
     milli $(((BUSY > PREV_BUSY ? BUSY - PREV_BUSY : 0) * 1000000000 / CLOCK_TICKS / elapsed)); host_cpu=$REPLY
     milli $((other_us * 1000 / elapsed)); other_cpu=$REPLY
     milli $((lab_us * 1000 / elapsed)); lab_cpu=$REPLY
-    swapin=$((SWAPIN >= PREV_SWAPIN ? SWAPIN - PREV_SWAPIN : SWAPIN))
-    swapout=$((SWAPOUT >= PREV_SWAPOUT ? SWAPOUT - PREV_SWAPOUT : SWAPOUT))
+    # 이 값은 호스트가 다시 뜰 때만 0 이 된다. 그러면 이 스크립트도 다시 시작하므로 줄어든 값은 잘못 읽은 것이다.
+    # 빈칸으로 두고 기준값도 바꾸지 않는다. 바꾸면 다음 줄에 누적값이 한꺼번에 나온다.
+    if [[ -n "$PREV_SWAPIN" ]] && ((${SWAPIN:-0} < PREV_SWAPIN)); then SWAPIN=''; fi
+    if [[ -n "$PREV_SWAPOUT" ]] && ((${SWAPOUT:-0} < PREV_SWAPOUT)); then SWAPOUT=''; fi
+    [[ -z "$SWAPIN" || -z "$PREV_SWAPIN" ]] || swapin=$((SWAPIN - PREV_SWAPIN))
+    [[ -z "$SWAPOUT" || -z "$PREV_SWAPOUT" ]] || swapout=$((SWAPOUT - PREV_SWAPOUT))
   fi
-  PREV_TIME=$now PREV_BUSY=$BUSY PREV_SWAPIN=$SWAPIN PREV_SWAPOUT=$SWAPOUT
+  PREV_TIME=$now PREV_BUSY=$BUSY PREV_SWAPIN=${SWAPIN:-$PREV_SWAPIN} PREV_SWAPOUT=${SWAPOUT:-$PREV_SWAPOUT}
+  mem_total=${MEM_TOTAL:+$((MEM_TOTAL / 1024))} mem_available=${MEM_AVAILABLE:+$((MEM_AVAILABLE / 1024))} swap_used=''
+  [[ -z "$SWAP_TOTAL" || -z "$SWAP_FREE" ]] || swap_used=$(((SWAP_TOTAL - SWAP_FREE) / 1024))
 
-  write host.csv "$stamp,$epoch,$seconds,$host_cpu,$other_cpu,$lab_cpu,$other_count,$lab_count,$unclassified,$((MEM_TOTAL / 1024)),$((MEM_AVAILABLE / 1024)),$(((SWAP_TOTAL - SWAP_FREE) / 1024)),$swapin,$swapout"$'\n'
+  write host.csv "$stamp,$epoch,$seconds,$host_cpu,$other_cpu,$lab_cpu,$other_count,$lab_count,$unclassified,$mem_total,$mem_available,$swap_used,$swapin,$swapout"$'\n'
   [[ -z "$rows" ]] || write containers.csv "$rows"
   warn_memory
 }
@@ -186,6 +202,7 @@ sample() {
 # 85% 를 넘을 때와 다시 내려올 때 한 번씩 알린다. 멈추는 것은 사람이 한다(설계 §4.1).
 MEMORY_WARNED=0
 warn_memory() {
+  [[ -n "$MEM_TOTAL" && -n "$MEM_AVAILABLE" ]] || return 0
   local used=$(((MEM_TOTAL - MEM_AVAILABLE) * 100 / MEM_TOTAL))
   if ((used >= MEMORY_WARN_PERCENT && MEMORY_WARNED == 0)); then
     log "WARNING host memory ${used}% used (limit ${MEMORY_WARN_PERCENT}%)"; MEMORY_WARNED=1
@@ -197,21 +214,31 @@ warn_memory() {
 # ---- 쓰기 ----
 
 # 줄마다 파일을 열어 덧붙인다. 중간에 죽어도 이미 쓴 줄은 남는다.
+declare -A TORN=()
 write() {
   if [[ "$OUT" == - ]]; then
     printf '%s' "$2" || exit 1
+    return
+  fi
+  [[ -z "${TORN[$1]:-}" ]] || end_line "$OUT/$1"
+  if printf '%s' "$2" >> "$OUT/$1"; then
+    TORN[$1]=''
   else
-    printf '%s' "$2" >> "$OUT/$1" || log "could not write $1"
+    # 디스크가 차면 줄이 중간에 끊길 수 있다. 다음에 쓸 때 줄부터 바꾼다.
+    TORN[$1]=1
+    log "could not write $1"
   fi
 }
+
+# 줄 중간에 끊긴 파일이면 줄을 바꾼다. 새 줄이 그 뒤에 붙지 않게 한다.
+end_line() { [[ -z "$(tail -c 1 "$1")" ]] || printf '\n' >> "$1"; }
 
 prepare_file() {
   local path="$OUT/$1"
   if [[ ! -s "$path" ]]; then
     printf '%s\n' "$2" > "$path" || die "cannot write $path"
-  elif [[ -n "$(tail -c 1 "$path")" ]]; then
-    # 앞 실행이 줄 중간에 끊겼다. 새 줄이 그 뒤에 붙지 않게 한다.
-    printf '\n' >> "$path"
+  else
+    end_line "$path"
   fi
 }
 
@@ -251,6 +278,8 @@ run() {
     ((DURATION == 0 || next <= start + DURATION * 1000000)) || break
     # 늦었으면 밀린 만큼 몰아서 재지 않고 다음 차례로 건너뛴다. CPU 는 실제 지난 시간으로 나누므로 틀리지 않는다.
     while ((next <= now)); do next=$((next + step)); done
+    # 시계가 뒤로 맞춰졌으면 그만큼 오래 자지 않게 다음 차례를 다시 잡는다.
+    ((next - now <= step)) || next=$((now + step))
     wait_us=$((next - now))
     printf -v wait_s '%d.%06d' $((wait_us / 1000000)) $((wait_us % 1000000))
     # 앞에서 sleep 하면 끝날 때까지 종료 신호를 받지 못한다. 잠금은 넘겨주지 않는다.

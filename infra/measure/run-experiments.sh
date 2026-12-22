@@ -21,26 +21,32 @@
 #
 # 폴더에 남는 파일: run-<번호>.meta.json(계단, 시각, 커밋, Compose 설정 해시), .detail.json, .metrics.json
 # COMPLETED 가 아닌 상태로 끝나면 남은 계단을 돌리지 않는다. 나머지 중단 조건(설계 §4.2 단계 3)은 사람이 보고 Ctrl-C 로 멈춘다.
-# 멈추면 돌고 있던 실험을 취소 API 로 끝낸다.
+# 멈추거나 터미널이 끊기면 돌고 있던 실험을 취소 API 로 끝내고, 그때까지의 결과를 저장한 뒤 배포 잠금을 놓는다.
+# Compose 덮어쓰기 파일을 쓰면 COMPOSE_FILE 로 넣는다. -f 로 준 파일은 Compose 설정 해시에 들어가지 않는다.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(dirname "$SCRIPT_DIR")"
 LOCK_FILE="${HOME}/.traffic-lab-deploy.lock"
 MEMORY_WARN_PERCENT=85
-# 준비 · 검증 · 정리에 주는 시간. 부하 시간에 더해 이만큼 지나도 끝나지 않으면 취소한다.
-OVERHEAD_SECONDS=300
+# 부하 시간에 더해 이만큼 지나도 끝나지 않으면 취소한다. experiment-service 의 제한 시간 합
+# (앞 실험 reset 60 + prepare 120 + 실행 여유 30 + 후처리 120 + 검증 여유 30 + 검증 60 = 420초)보다 길어야 한다.
+OVERHEAD_SECONDS=450
+CANCEL_WAIT_SECONDS=120
 MAX_POLL_FAILURES=10
 
 usage() {
   echo "usage: run-experiments.sh -c <config.json> -o <dir> [-s \"steps\"] [-n repeat] [-w idle_s] [-u base_url] [-L]" >&2
   exit 2
 }
-log() { echo "$(date +%H:%M:%S) $*"; }
-die() { echo "run-experiments: $*" >&2; exit 1; }
+# 내장 echo 를 쓰지 않는다. 터미널이 끊긴 뒤 쓰지 못한 내용이 bash 버퍼에 남아 뒤의 $(...) 결과에 섞인다.
+log() { env printf '%s %s\n' "$(date +%H:%M:%S)" "$*" 9>&-; }
+die() { env printf 'run-experiments: %s\n' "$*" >&2 || true; exit 1; }
 
 # 잠금(fd 9)을 자식에게 넘기지 않는다. 이 스크립트가 죽었는데 자식이 남아 배포를 막는 일이 없게 한다.
 api() { curl -sS --fail-with-body --connect-timeout 5 --max-time 30 "$@" 9>&-; }
+# 결과를 받을 때만 다시 시도한다. POST 에 쓰면 실험이 두 번 만들어질 수 있다.
+fetch() { curl -fsS --connect-timeout 5 --max-time 30 --retry 5 --retry-delay 1 --retry-all-errors "$@" 9>&-; }
 pause() { sleep "$1" 9>&- & wait $!; }
 
 config="" out="" steps="" repeat=1 idle=30 base_url=http://127.0.0.1:8000 use_lock=1
@@ -95,28 +101,45 @@ else
 fi
 unset config_text
 
-active_run=""
+active_run="" run_prefix="" run_meta=""
 state_of() { api "$base_url/api/runs/$1" | jq -er .state; }
 is_terminal() { [[ "$1" == COMPLETED || "$1" == CANCELLED || "$1" == ABORTED || "$1" == FAILED ]]; }
 
+# 상세 · 지표 · 메타를 저장한다. summarize.sh 는 메타가 있는 실행만 읽으므로 메타를 마지막에 쓴다.
+save_run() {
+  fetch -o "$run_prefix.detail.json" "$base_url/api/runs/$active_run" || return 1
+  fetch -o "$run_prefix.metrics.json" "$base_url/api/runs/$active_run/metrics" || return 1
+  jq --arg state "$1" --argjson loadStart "${load_start:-null}" --argjson loadEnd "${load_end:-null}" \
+    '. + {state: $state, loadStartEpoch: $loadStart, loadEndEpoch: $loadEnd}' <<< "$run_meta" > "$run_prefix.meta.json"
+}
+
 cleanup() {
   local code=$? attempt state
+  # 터미널이 사라졌어도 취소는 끝까지 한다. 출력 실패나 신호로 여기서 멈추면 부하가 남는다.
   trap - EXIT
-  trap '' INT TERM
+  trap '' INT TERM HUP PIPE
+  set +e
   if [[ -n "$active_run" ]]; then
-    log "cancelling run $active_run"
-    api -o /dev/null -X POST "$base_url/api/runs/$active_run/cancel" || true
-    # 부하가 멈춘 것을 보고 잠금을 놓는다.
-    for ((attempt = 0; attempt < 60; attempt++)); do
+    log "cancelling run $active_run" 2>/dev/null
+    for ((attempt = 0; attempt < CANCEL_WAIT_SECONDS; attempt++)); do
       state="$(state_of "$active_run" 2>/dev/null)" || state=""
-      if is_terminal "$state"; then log "run $active_run ended: $state"; exit "$code"; fi
+      if is_terminal "$state"; then
+        # 부하가 멈춘 것을 보고 저장한 뒤 잠금을 놓는다.
+        [[ -n "$load_end" || -z "$load_start" ]] || load_end="$(date +%s)"
+        save_run "$state" 2>/dev/null || log "WARNING could not save run $active_run" 2>/dev/null
+        log "run $active_run ended: $state" 2>/dev/null
+        exit "$code"
+      fi
+      # 요청이 실패했을 수 있으므로 끝날 때까지 다시 보낸다. 검증 중이면 409 를 받고 스스로 끝나기를 기다린다.
+      api -o /dev/null -X POST "$base_url/api/runs/$active_run/cancel" 2>/dev/null
       sleep 1 9>&-
     done
-    log "WARNING run $active_run may still be running; check $base_url/api/runs/$active_run"
+    log "WARNING run $active_run may still be running; check $base_url/api/runs/$active_run" 2>/dev/null
   fi
   exit "$code"
 }
 trap cleanup EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -138,19 +161,53 @@ for file in "$out"/run-*.meta.json; do
   if ((last > number)); then number=$last; fi
 done
 
+# 끝나지 않은 실험의 ID. 인자로 준 ID 목록에 있는 것은 뺀다.
+unfinished_runs() {
+  jq -r --arg known "${1:-}" '.items[] | select(.state | IN("COMPLETED", "CANCELLED", "ABORTED", "FAILED") | not)
+    | .runId | select(. as $id | $known | contains($id) | not)'
+}
+
+# 실험을 만들고 ID 를 active_run 에 넣는다. 서버가 만든 뒤 ID 를 알기 전에 신호를 받으면 취소할 수 없으므로,
+# 그 사이에 온 신호는 미뤄 두었다가 처리한다. curl 도 터미널의 Ctrl-C 를 받지 않게 한다.
+create_run() {
+  local request=$1 list response pending=""
+  list="$(fetch "$base_url/api/runs")" || die "GET /api/runs failed"
+  [[ -z "$(unfinished_runs <<< "$list")" ]] || die "another run is not finished; wait for it or cancel it first"
+
+  trap 'pending=129' HUP
+  trap 'pending=130' INT
+  trap 'pending=143' TERM
+  if response="$(trap '' HUP INT TERM
+    api -X POST -H 'Content-Type: application/json' --data-binary "$request" "$base_url/api/runs")"; then
+    active_run="$(jq -er '.runs[0].runId' <<< "$response")" || active_run=""
+  fi
+  if [[ -z "$active_run" ]]; then
+    # 응답만 잃고 실험은 만들어졌을 수 있다. 그 사이 새로 생긴 실험이 있으면 그것을 취소한다.
+    active_run="$(fetch "$base_url/api/runs" | unfinished_runs "$list" | head -n 1)" || active_run=""
+    die "POST /api/runs failed: $response"
+  fi
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  [[ -z "$pending" ]] || exit "$pending"
+}
+
+load_start="" load_end=""
 run_once() {
-  local step=$1 round=$2 request response state failures=0 deadline prefix
-  local idle_start posted load_start="" load_end=""
+  local step=$1 round=$2 request state failures=0 deadline idle_start posted
   number=$((number + 1))
-  prefix="$out/run-$(printf '%03d' "$number")"
+  run_prefix="$out/run-$(printf '%03d' "$number")"
+  load_start="" load_end=""
 
   idle_start="$(date +%s)"
   pause "$idle"
   request="$(jq -c --argjson step "$step" ".run.load.$step_field = \$step" <<< "$base_request")"
   posted="$(date +%s)"
-  response="$(api -X POST -H 'Content-Type: application/json' --data-binary "$request" "$base_url/api/runs")" \
-    || die "POST /api/runs failed: $response"
-  active_run="$(jq -er '.runs[0].runId' <<< "$response")"
+  run_meta="$(jq -n --arg mode "$mode" --argjson step "$step" --argjson round "$round" --arg commit "$commit" \
+    --arg composeHash "$compose_hash" --argjson idleStart "$idle_start" --argjson posted "$posted" \
+    '{mode: $mode, step: $step, round: $round, commit: $commit, composeConfigSha256: $composeHash,
+      idleStartEpoch: $idleStart, postedEpoch: $posted}')"
+  create_run "$request"
   log "run $number: $step_field=$step, round $round/$repeat, id $active_run"
 
   deadline=$((posted + load_seconds + OVERHEAD_SECONDS))
@@ -170,18 +227,12 @@ run_once() {
     pause 1
   done
 
-  api "$base_url/api/runs/$active_run" > "$prefix.detail.json"
-  api "$base_url/api/runs/$active_run/metrics" > "$prefix.metrics.json"
-  jq -n --arg runId "$active_run" --arg mode "$mode" --argjson step "$step" --argjson round "$round" --arg state "$state" \
-    --arg commit "$commit" --arg composeHash "$compose_hash" --argjson idleStart "$idle_start" --argjson posted "$posted" \
-    --argjson loadStart "${load_start:-null}" --argjson loadEnd "${load_end:-null}" \
-    '{runId: $runId, mode: $mode, step: $step, round: $round, state: $state, commit: $commit, composeConfigSha256: $composeHash,
-      idleStartEpoch: $idleStart, postedEpoch: $posted, loadStartEpoch: $loadStart, loadEndEpoch: $loadEnd}' > "$prefix.meta.json"
+  save_run "$state" || die "could not save run $active_run"
   active_run=""
 
-  jq -r --slurpfile detail "$prefix.detail.json" \
+  jq -r --slurpfile detail "$run_prefix.detail.json" \
     '"  \($detail[0].state)  seconds \(length)  avgTps \($detail[0].summary.avgTps // 0 | . * 10 | round / 10)  errorRate \($detail[0].summary.errorRate // 0)  \($detail[0].endReason.message // "")"' \
-    "$prefix.metrics.json"
+    "$run_prefix.metrics.json"
   [[ "$state" == COMPLETED ]] || die "stopped: run $number ended as $state"
 }
 

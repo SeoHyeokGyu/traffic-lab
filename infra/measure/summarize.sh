@@ -47,19 +47,20 @@ def cells: [length,
   (map(.other_cpu_cores) | median | fixed(2)), (map(.other_cpu_cores) | max | fixed(2)),
   (map(.host_cpu_cores) | median | fixed(2)), (map(.host_cpu_cores) | max | fixed(2)),
   (map(outside) | median | fixed(2)),
-  (map(.mem_available_mib) | min), (map(.swap_used_mib) | min), (map(.swap_used_mib) | max),
+  (map(.mem_available_mib | select(. != null)) | min), (map(.swap_used_mib | select(. != null)) | min), (map(.swap_used_mib) | max),
   (map(.pswpin_pages) | total), (map(.pswpout_pages) | total)];
 csv_rows
 | if length == 0 then "no rows" | halt_error(1) else . end
-| (min_by(.mem_available_mib)) as $lowest
+| (map(select(.mem_available_mib != null)) | min_by(.mem_available_mib)) as $lowest
+| (map(.time[19:]) | unique | join(", ")) as $offset
 | "기간: \(.[0].time) ~ \(.[-1].time)",
   "기록한 시간: \(map(.elapsed_s) | total / 60 | fixed(1))분 / \((.[-1].epoch - .[0].epoch) / 60 | fixed(1))분, 표본 \(length)개",
   "MemAvailable 최솟값: \($lowest.mem_available_mib) MiB (\($lowest.time)), 전체 \($lowest.mem_total_mib) MiB",
-  "스왑 사용량: \(map(.swap_used_mib) | min) ~ \(map(.swap_used_mib) | max) MiB",
+  "스왑 사용량: \(map(.swap_used_mib | select(. != null)) | min) ~ \(map(.swap_used_mib) | max) MiB",
   "traffic-lab 컨테이너가 떠 있던 표본: \(map(select(.lab_containers > 0)) | length)개, 분류하지 못한 컨테이너가 있던 표본: \(map(select(.unclassified_containers > 0)) | length)개",
   "",
   ((group_by(.time[0:13]) | map([.[0].time[0:13] | sub("T"; " ")] + cells)) + [["전체"] + cells]
-   | table(["시간대", "표본", "다른 앱 CPU 중앙값(코어)", "다른 앱 CPU 최대", "호스트 CPU 중앙값", "호스트 CPU 최대", "컨테이너 밖 CPU 중앙값",
+   | table(["시간대(\($offset))", "표본", "다른 앱 CPU 중앙값(코어)", "다른 앱 CPU 최대", "호스트 CPU 중앙값", "호스트 CPU 최대", "컨테이너 밖 CPU 중앙값",
             "MemAvailable 최소(MiB)", "스왑 최소(MiB)", "스왑 최대(MiB)", "스왑 인(페이지)", "스왑 아웃(페이지)"]))
 ' "$1"
 }
@@ -75,6 +76,9 @@ summarize_runs() {
       '. + {name: $name, detail: $detail[0], metrics: $metrics[0]}' "$meta"
   done | jq -rs --rawfile host "$host" --rawfile containers "$containers" "$JQ_COMMON"'
 def between($from; $to): map(select(.epoch - (.elapsed_s // 0) >= $from and .epoch <= $to));
+# 스왑 인 + 아웃, 초당 페이지. 유휴 구간과 유지 구간의 길이가 달라 초당으로 견준다.
+def swap_rate: map(select(.elapsed_s != null)) | if length == 0 then null
+  else (map((.pswpin_pages // 0) + (.pswpout_pages // 0)) | add) / (map(.elapsed_s) | add) end;
 # (최대 - 최소) / 중앙값 (설계 §4.1 "편차")
 def spread: map(select(. != null)) | median as $m | if $m == null or $m == 0 then null else (max - min) / $m end;
 def range_text($digits): map(select(. != null)) | if length == 0 then "-"
@@ -86,41 +90,55 @@ def range_text($digits): map(select(. != null)) | if length == 0 then "-"
     | (.metrics | map(select(.second > $load.rampSeconds and .second <= $load.rampSeconds + $load.holdSeconds))) as $hold
     | (if .loadStartEpoch then .loadStartEpoch + $load.rampSeconds else null end) as $from
     | (if $from then $from + $load.holdSeconds else null end) as $to
-    | {name, step, state, round, commit, composeConfigSha256, idleStartEpoch, $from, $to,
-       seconds: (.metrics | length), expected: ($load.rampSeconds + $load.holdSeconds),
+    # 끝난 요청이 없는 초는 load-runner 가 지연을 0 으로 보낸다. 지연에서 빼고 개수를 따로 적는다.
+    | ($hold | map(select(.outcomes | .success + .rejected + .contention + .failure > 0))) as $busy
+    | ($load.rampSeconds + $load.holdSeconds) as $expected
+    | ([range(1; $expected + 1)] - (.metrics | map(.second))) as $missing
+    | {name, step, state, $from, $to, $missing, empty: (($hold | length) - ($busy | length)), $expected,
+       # 조건이 다른 실행을 한 줄로 합치지 않는다.
+       condition: ([.detail.scenarioId + "/" + .detail.strategy.strategyId, .mode, $load.shape,
+                    "증가 \($load.rampSeconds)초 유지 \($load.holdSeconds)초",
+                    (if .mode == "FIXED_USERS" then "요청 간격 \($load.thinkTimeMillis // 0)ms" else "가상 사용자 상한 \($load.virtualUsers)" end),
+                    (.detail.settings.settings // {} | if . == {} then empty else "설정 " + tojson end),
+                    (.detail.faults // [] | if . == [] then empty else "장애 " + tojson end),
+                    "커밋 " + .commit, "Compose " + .composeConfigSha256[0:12]] | join(", ")),
        tps: ($hold | map(.tps) | mean),
-       p50: ($hold | map(.latencyMillis.p50) | median), p95: ($hold | map(.latencyMillis.p95) | median),
-       p99: ($hold | map(.latencyMillis.p99) | median), wholeP99: .detail.summary.latencyMillis.p99,
+       p50: ($busy | map(.latencyMillis.p50) | median), p95: ($busy | map(.latencyMillis.p95) | median),
+       p99: ($busy | map(.latencyMillis.p99) | median), wholeP99: .detail.summary.latencyMillis.p99,
        errors: ($hold | (map(.outcomes.failure) | total) as $failed
                 | (map(.outcomes | .success + .rejected + .contention + .failure) | total) as $all
                 | if $all == 0 then null else $failed / $all end),
        idleOther: ($host | between($run.idleStartEpoch; $run.postedEpoch) | rate("other_cpu_cores")),
        other: (if $from then $host | between($from; $to) | rate("other_cpu_cores") else null end),
+       idleSwap: ($host | between($run.idleStartEpoch; $run.postedEpoch) | swap_rate),
+       swap: (if $from then $host | between($from; $to) | swap_rate else null end),
        hostCpu: (if $from then $host | between($from; $to) | rate("host_cpu_cores") else null end),
-       memUsed: (if $from then $host | between($from; $to) | map(1 - .mem_available_mib / .mem_total_mib) | max else null end)})
-| . as $runs
-| "커밋: \(map(.commit) | unique | join(", ")), Compose 설정 해시: \(map(.composeConfigSha256[0:12]) | unique | join(", "))",
+       memUsed: (if $from then $host | between($from; $to) | map(select(.mem_available_mib != null and .mem_total_mib != null) | 1 - .mem_available_mib / .mem_total_mib) | max else null end)})
+| (map(.condition) | unique) as $conditions
+| map(.condition as $c | . + {label: ("조건 " + ($conditions | index($c) + 1 | tostring))}) as $runs
+| ($conditions | to_entries[] | "조건 \(.key + 1): \(.value)"),
   "지연은 유지 구간 초당 백분위의 중앙값(ms), TPS · 실패율 · CPU 는 유지 구간 평균이다. CPU 단위는 코어다.",
   "",
   "### 실행별", "",
-  ($runs | map([.name, .step, .state, "\(.seconds)/\(.expected)", (.tps | fixed(1)), (.p50 | fixed(1)), (.p95 | fixed(1)), (.p99 | fixed(1)),
-      (.wholeP99 | fixed(1)), (.errors | percent), (.idleOther | fixed(2)), (.other | fixed(2)), (.hostCpu | fixed(2)), (.memUsed | percent)])
-   | table(["실행", "계단", "상태", "받은 초", "평균 TPS", "p50", "p95", "p99", "전체 p99(근사)", "실패율",
-            "다른 앱 CPU(유휴)", "다른 앱 CPU(실행 중)", "호스트 CPU", "호스트 메모리 최대"])),
+  ($runs | map([.name, .label, .step, .state,
+      "\(.expected - (.missing | length))/\(.expected)" + (if (.missing | length) == 0 then "" else " (빠짐: \(.missing[0:5] | map(tostring) | join(", "))\(if (.missing | length) > 5 then " …" else "" end))" end), .empty, (.tps | fixed(1)), (.p50 | fixed(1)), (.p95 | fixed(1)), (.p99 | fixed(1)),
+      (.wholeP99 | fixed(1)), (.errors | percent), (.idleOther | fixed(2)), (.other | fixed(2)), (.hostCpu | fixed(2)), (.memUsed | percent), (.idleSwap | fixed(1)), (.swap | fixed(1))])
+   | table(["실행", "조건", "계단", "상태", "받은 초", "빈 초", "평균 TPS", "p50", "p95", "p99", "전체 p99(근사)", "실패율",
+            "다른 앱 CPU(유휴)", "다른 앱 CPU(실행 중)", "호스트 CPU", "호스트 메모리 최대", "스왑 페이지/초(유휴)", "스왑 페이지/초(실행 중)"])),
   "", "### 계단별: 중앙값 (최소 ~ 최대)", "",
   # 중단된 실행은 중앙값에 넣지 않는다.
-  ($runs | map(select(.state == "COMPLETED")) | group_by(.step)
-   | map([.[0].step, length, (map(.tps) | range_text(1)), (map(.tps) | spread | percent),
+  ($runs | map(select(.state == "COMPLETED")) | group_by([.label, .step])
+   | map([.[0].label, .[0].step, length, (map(.tps) | range_text(1)), (map(.tps) | spread | percent),
           (map(.p50) | range_text(1)), (map(.p95) | range_text(1)), (map(.p99) | range_text(1)), (map(.p99) | spread | percent)])
-   | table(["계단", "실행 수", "평균 TPS", "TPS 편차", "p50", "p95", "p99", "p99 편차"])),
+   | table(["조건", "계단", "실행 수", "평균 TPS", "TPS 편차", "p50", "p95", "p99", "p99 편차"])),
   (if ($containers | length) == 0 then empty else
     "", "### 계단별 컨테이너 (유지 구간)", "",
     ([$runs[] | select(.state == "COMPLETED" and .from != null) | . as $run
-      | $containers[] | select(.epoch > $run.from and .epoch <= $run.to) | . + {step: $run.step}]
-     | group_by([.step, .container])
-     | map([.[0].step, .[0].container, (map(.cpu_cores) | mean | fixed(3)), (map(.cpu_cores) | max | fixed(3)),
+      | $containers[] | select(.epoch > $run.from and .epoch <= $run.to) | . + {step: $run.step, label: $run.label}]
+     | group_by([.label, .step, .container])
+     | map([.[0].label, .[0].step, .[0].container, (map(.cpu_cores) | mean | fixed(3)), (map(.cpu_cores) | max | fixed(3)),
             (map(.nr_throttled) | total), (map(.throttled_ms) | total), (map(.memory_mib) | max), (.[-1].memory_peak_mib // "-")])
-     | table(["계단", "컨테이너", "CPU 평균", "CPU 최대", "스로틀 횟수", "스로틀 시간(ms)", "메모리 최대(MiB)", "memory.peak(MiB)"]))
+     | table(["조건", "계단", "컨테이너", "CPU 평균", "CPU 최대", "스로틀 횟수", "스로틀 시간(ms)", "메모리 최대(MiB)", "memory.peak(MiB)"]))
   end)
 '
 }
