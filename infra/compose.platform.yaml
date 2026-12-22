@@ -149,6 +149,10 @@ services:
         condition: service_healthy
       experiment-service:
         condition: service_healthy
+    # Config 를 쓰지 않아 관리 포트 9090 이 없다. actuator 는 제어 포트(CONTROL_PORT)에 있다.
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
 
   # 서버에서 유일하게 공개되는 진입점 (결정 기록 003). 공유 서버에서는 compose.server.yaml 로 기존 Caddy 뒤에 붙는다.
   # 프런트엔드 빌드 결과와 nginx 설정을 이미지에 넣는다. 둘 중 하나가 바뀌면 이미지를 다시 빌드한다.
