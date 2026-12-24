@@ -15,8 +15,10 @@ on:
 permissions:
   contents: read
 
+# PR 은 새 커밋이 오면 이전 실행을 취소한다. 그 밖의 실행은 실행마다 그룹이 달라 서로 취소하지 않는다. 배포만 deploy job 의 그룹에서 차례를 기다린다.
+# main 실행을 한 그룹으로 묶으면 대기 자리가 하나라, 뒤에 온 문서 커밋이 대기 중인 코드 커밋의 실행을 취소해 그 코드가 배포되지 않는다.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -188,9 +190,12 @@ jobs:
       && github.ref == 'refs/heads/main' && needs.changes.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # 배포는 한 번에 하나씩 하고, 기다리는 배포는 취소하지 않는다(queue: max, 100개까지. 기본값은 하나만 기다린다).
+    # 기다리는 순서는 커밋 순서와 다를 수 있다. 더 새 커밋이 이미 배포됐으면 서버의 배포 스크립트가 건너뛴다.
     concurrency:
       group: deploy
       cancel-in-progress: false
+      queue: max
     steps:
       - name: Run deploy script on server
         env:
