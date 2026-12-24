@@ -3,7 +3,9 @@ package lab.traffic.ticketing.db;
 import com.zaxxer.hikari.HikariDataSource;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
+import org.springframework.boot.jdbc.health.DataSourceHealthIndicator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -12,7 +14,7 @@ import org.springframework.context.annotation.Configuration;
  * 이유로 실패한다.
  *
  * <p>{@code control} 은 기본 DataSource 다. Flyway, health, 실험 준비 · 정리 · 만료 · 검증이 쓴다. {@code hold} 는
- * 이름으로만 주입된다. health 확인이 고갈된 풀을 기다리다 서비스를 비정상으로 만들지 않게 하려는 것이기도 하다.
+ * 이름으로만 주입된다.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({DataSourceProperties.class, HoldPoolProperties.class})
@@ -33,6 +35,15 @@ class DataSourceConfig {
     dataSource.setConnectionTimeout(hold.connectionTimeout().toMillis());
     dataSource.setValidationTimeout(Math.min(1000, hold.connectionTimeout().toMillis()));
     return dataSource;
+  }
+
+  /**
+   * Boot 는 기본 후보가 아닌 DataSource 까지 health 에 넣는다. 그러면 점유 풀이 고갈됐을 때 서비스가 비정상으로 보이고, 확인할 때마다 측정 중인 풀에서
+   * 커넥션을 하나 가져간다. 같은 이름의 빈을 두어 control 풀만 보게 한다.
+   */
+  @Bean
+  HealthIndicator dbHealthContributor(HikariDataSource controlDataSource) {
+    return new DataSourceHealthIndicator(controlDataSource);
   }
 
   private static HikariDataSource pool(DataSourceProperties properties, String name, int size) {

@@ -2,6 +2,7 @@ package lab.traffic.ticketing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.http.HttpClient;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -23,6 +24,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -49,6 +51,9 @@ public abstract class TicketingServiceTestBase {
   private static final PostgreSQLContainer POSTGRES =
       new PostgreSQLContainer("postgres:18.7-alpine")
           .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=" + MAX_CONNECTIONS);
+
+  private static final HttpClient HTTP =
+      HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
   @Autowired protected JdbcClient jdbc;
   @LocalServerPort private int port;
@@ -78,6 +83,17 @@ public abstract class TicketingServiceTestBase {
         POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
   }
 
+  /**
+   * 클래스패스에서 고르게 두면 Apache HttpClient 가 잡힌다. 그쪽은 한 주소에 연결을 5개만 열어 경합을 만들지 못하고, 503 을 몰래 다시 보내 풀 고갈을
+   * 가린다.
+   */
+  private static RestClient client(int port) {
+    return RestClient.builder()
+        .requestFactory(new JdkClientHttpRequestFactory(HTTP))
+        .baseUrl("http://127.0.0.1:" + port)
+        .build();
+  }
+
   protected record Response(HttpStatusCode status, Map<String, Object> body) {
 
     public int code() {
@@ -87,9 +103,8 @@ public abstract class TicketingServiceTestBase {
 
   @SuppressWarnings("unchecked")
   protected Response exchange(Function<RestClient, RestClient.RequestHeadersSpec<?>> request) {
-    RestClient client = RestClient.create("http://127.0.0.1:" + port);
     return request
-        .apply(client)
+        .apply(client(port))
         .exchange(
             (req, res) -> {
               Map<String, Object> body = null;
@@ -113,7 +128,7 @@ public abstract class TicketingServiceTestBase {
   }
 
   protected String management(String path) {
-    return RestClient.create("http://127.0.0.1:" + managementPort)
+    return client(managementPort)
         .get()
         .uri(path)
         .exchange((req, res) -> new String(res.getBody().readAllBytes()));

@@ -3,6 +3,8 @@ package lab.traffic.ticketing.db;
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.SQLTransientConnectionException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -11,6 +13,9 @@ import org.springframework.stereotype.Component;
 /** 점유 · 결제 경로의 커넥션 풀. 실험마다 크기를 바꾼다. */
 @Component
 public class HoldPool {
+
+  /** HikariCP 는 연결에 실패하면 간격을 늘려 가며 다시 시도한다. 그 간격이 커넥션 대기 시간보다 길 수 있어 한 번 실패했다고 그만두지 않는다. */
+  private static final Duration FILL_LIMIT = Duration.ofSeconds(6);
 
   private final HikariDataSource dataSource;
   private final HoldPoolProperties properties;
@@ -36,18 +41,40 @@ public class HoldPool {
           && dataSource.getHikariPoolMXBean().getTotalConnections() == target) {
         return;
       }
-      dataSource.getHikariConfigMXBean().setMaximumPoolSize(target);
-      dataSource.getHikariConfigMXBean().setMinimumIdle(target);
-      dataSource.getHikariPoolMXBean().softEvictConnections();
+      setLimit(target);
+      long deadline = System.nanoTime() + FILL_LIMIT.toNanos();
       while (opened.size() < target) {
-        opened.add(dataSource.getConnection());
+        opened.add(connect(deadline));
       }
     } catch (SQLException e) {
+      // 큰 상한을 남기면 받아 둔 커넥션을 쥔 채 계속 더 열려고 해서, 같은 DB 를 쓰는 다른 서비스가 연결하지 못한다.
+      setLimit(properties.defaultSize());
       throw new IllegalStateException(
           "DB 커넥션 풀을 %d개로 맞추지 못했다(%d개까지 연결): %s".formatted(target, opened.size(), rootMessage(e)),
           e);
     } finally {
       opened.forEach(HoldPool::giveBack);
+    }
+  }
+
+  private void setLimit(int size) {
+    dataSource.getHikariConfigMXBean().setMaximumPoolSize(size);
+    dataSource.getHikariConfigMXBean().setMinimumIdle(size);
+    // 빌려 간 커넥션은 돌려줄 때 닫힌다.
+    if (dataSource.getHikariPoolMXBean() != null) {
+      dataSource.getHikariPoolMXBean().softEvictConnections();
+    }
+  }
+
+  private Connection connect(long deadline) throws SQLException {
+    while (true) {
+      try {
+        return dataSource.getConnection();
+      } catch (SQLTransientConnectionException e) {
+        if (System.nanoTime() >= deadline) {
+          throw e;
+        }
+      }
     }
   }
 

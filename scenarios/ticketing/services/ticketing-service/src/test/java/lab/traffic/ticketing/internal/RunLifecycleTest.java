@@ -1,17 +1,30 @@
 package lab.traffic.ticketing.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import javax.sql.DataSource;
+import lab.traffic.contract.model.TaskState;
 import lab.traffic.ticketing.TicketingServiceTestBase;
+import lab.traffic.ticketing.db.HoldPool;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 
 class RunLifecycleTest extends TicketingServiceTestBase {
+
+  @Autowired private RunLifecycle lifecycle;
+  @Autowired private HoldPool holdPool;
+
+  @Autowired
+  @Qualifier("hold")
+  private DataSource holdDataSource;
 
   private static final int HOLD_POOL_DEFAULT = 10;
   private static final int CONTROL_POOL = 3;
@@ -122,6 +135,7 @@ class RunLifecycleTest extends TicketingServiceTestBase {
   @RepeatedTest(20)
   void resetDuringPrepareLeavesNoSeats() throws SQLException {
     UUID runId = UUID.randomUUID();
+    Run run;
     try (Connection blocker = openConnection()) {
       blocker.setAutoCommit(false);
       blocker.createStatement().execute("LOCK TABLE seat IN ACCESS SHARE MODE");
@@ -129,12 +143,16 @@ class RunLifecycleTest extends TicketingServiceTestBase {
           .isEqualTo(202);
       await("prepare 가 테이블 락을 기다림", this::truncateIsWaiting);
 
+      run = lifecycle.requireCurrent(runId);
       assertThat(post(runId, "reset", null).body()).containsEntry("state", "RUNNING");
       assertThat(get(runId, "prepare").body()).containsEntry("state", "RUNNING");
       blocker.rollback();
     }
 
     assertThat(awaitTask(runId, "reset")).containsEntry("state", "SUCCEEDED");
+    // 준비를 끝까지 기다렸다가 지운 것이 아니라 도중에 그만뒀다.
+    assertThat(run.prepare().status().getState()).isEqualTo(TaskState.FAILED);
+    assertThat(run.prepare().status().getMessage()).contains("취소했다");
     assertThat(count("seat", runId)).isZero();
     prepare(settings("no-lock", Map.of()));
   }
@@ -184,6 +202,8 @@ class RunLifecycleTest extends TicketingServiceTestBase {
 
     assertThat(status).containsEntry("state", "FAILED");
     assertThat(status.get("message").toString()).contains("100개로 맞추지 못했다");
+    // 실패한 준비가 받아 둔 커넥션을 쥐고 있지 않는다. 정리하기 전에도 그렇다.
+    await("풀이 기본 크기로 돌아감", () -> connections() == HOLD_POOL_DEFAULT + CONTROL_POOL);
     // 실패한 준비는 자리를 내준다.
     UUID next = prepare(settings("no-lock", Map.of()));
     assertThat(count("seat", next)).isEqualTo(30);
@@ -200,6 +220,35 @@ class RunLifecycleTest extends TicketingServiceTestBase {
         .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
         .containsEntry("passed", false);
     assertThat(post(UUID.randomUUID(), "verify", null).code()).isEqualTo(404);
+  }
+
+  /** 연결 실패 직후에는 HikariCP 의 재시도 간격이 커넥션 대기 시간보다 길 수 있다. */
+  @Test
+  void poolCanBeResizedAgainRightAfterAFailure() {
+    assertThatThrownBy(() -> holdPool.resize(100)).isInstanceOf(IllegalStateException.class);
+    sleep(1000);
+
+    holdPool.resize(12);
+    assertThat(connections()).isEqualTo(12 + CONTROL_POOL);
+    holdPool.resize(null);
+  }
+
+  @Test
+  void healthStaysUpWhileTheHoldPoolIsExhausted() throws SQLException {
+    prepare(settings("no-lock", Map.of("dbPoolSize", 1)));
+
+    try (Connection only = holdDataSource.getConnection()) {
+      assertThat(only.isValid(1)).isTrue();
+      assertThat(management("/actuator/health")).contains("\"UP\"");
+    }
+  }
+
+  @Test
+  void prepareRejectsALoadWithoutRequiredFields() {
+    var settings = settings("no-lock", Map.of());
+    settings.getLoad().setMode(null);
+
+    assertThat(post(UUID.randomUUID(), "prepare", settings).code()).isEqualTo(400);
   }
 
   private boolean truncateIsWaiting() {

@@ -45,11 +45,11 @@ class RunLifecycle {
   }
 
   synchronized TaskStatus startPrepare(UUID runId, RunSettings settings) {
-    if (current != null && current.id().equals(runId)) {
-      return current.prepare().status();
-    }
     if (resets.containsKey(runId)) {
       throw Problems.conflict("이미 정리한 실험이다: " + runId);
+    }
+    if (current != null && current.id().equals(runId)) {
+      return current.prepare().status();
     }
     RunPlan plan = planner.plan(settings);
     if (current != null && !isAbandoned(current)) {
@@ -99,6 +99,10 @@ class RunLifecycle {
       return existing.status();
     }
     Run run = current != null && current.id().equals(runId) ? current : null;
+    if (run != null) {
+      // 202 로 답한 순간부터 이 실험은 요청도 검증도 받지 않는다.
+      run.cancel();
+    }
     AsyncTask reset =
         AsyncTask.start(
             "reset",
@@ -115,10 +119,12 @@ class RunLifecycle {
   }
 
   private void reset(Run run) {
-    run.cancel();
     run.prepare().await();
-    seatStore.delete(run.id());
-    restoreDefaultPool(run);
+    try {
+      seatStore.delete(run.id());
+    } finally {
+      restoreDefaultPool(run);
+    }
     synchronized (this) {
       if (current == run) {
         current = null;
@@ -126,7 +132,9 @@ class RunLifecycle {
     }
   }
 
-  /** 큰 풀을 그대로 두면 다음 실험까지 대상 DB 의 연결 상한을 다른 시나리오와 나눠 쓰지 못한다. 데이터는 이미 지웠으므로 실패는 기록만 한다. */
+  /**
+   * 큰 풀을 그대로 두면 다음 실험까지 대상 DB 의 연결 상한을 다른 시나리오와 나눠 쓰지 못한다. 정리의 성패는 데이터를 지웠는지로 정하므로 여기서 실패하면 기록만 한다.
+   */
   private void restoreDefaultPool(Run run) {
     try {
       holdPool.resize(null);

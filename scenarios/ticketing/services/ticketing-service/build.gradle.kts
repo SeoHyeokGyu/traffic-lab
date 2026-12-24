@@ -12,9 +12,10 @@ dependencies {
     implementation("org.springframework.cloud:spring-cloud-starter-netflix-eureka-client")
     implementation("org.springframework.cloud:spring-cloud-starter-loadbalancer")
     implementation("org.springframework.cloud:spring-cloud-starter-config")
+    // 생성된 ScenarioApi 의 @Valid 는 구현이 있어야 동작한다. 없으면 필수 값이 빠진 설정이 조용히 통과한다.
+    implementation("org.springframework.boot:spring-boot-starter-validation")
     runtimeOnly("org.postgresql:postgresql")
 
-    testImplementation("org.springframework.boot:spring-boot-starter-validation")
     // 락과 풀은 실제 PostgreSQL 로만 확인할 수 있다. 로컬에 Docker 가 없으면 건너뛰고, CI 에서는 꼭 돈다(DockerCheck).
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
