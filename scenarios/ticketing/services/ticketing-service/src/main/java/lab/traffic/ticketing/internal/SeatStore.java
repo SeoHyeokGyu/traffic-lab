@@ -30,8 +30,7 @@ class SeatStore {
   void recreate(UUID runId, SeatLayout layout, BooleanSupplier cancelled) {
     transaction.executeWithoutResult(
         status -> {
-          // 다른 세션이 잡은 락을 끝없이 기다리지 않는다.
-          jdbc.sql("SET LOCAL lock_timeout = '10s'").update();
+          limitLockWait();
           jdbc.sql("TRUNCATE payment, seat_hold, seat").update();
           for (int from = 0; from < layout.seatCount(); from += INSERT_BATCH) {
             if (cancelled.getAsBoolean()) {
@@ -65,10 +64,16 @@ class SeatStore {
         .update();
   }
 
+  /** 다른 세션이 잡은 락을 끝없이 기다리지 않는다. 작업이 실패로 끝나야 다음 실험이 자리를 받는다. */
+  private void limitLockWait() {
+    jdbc.sql("SET LOCAL lock_timeout = '10s'").update();
+  }
+
   /** 이 실험의 행만 지운다. 이미 없으면 아무 일도 하지 않는다. */
   void delete(UUID runId) {
     transaction.executeWithoutResult(
         status -> {
+          limitLockWait();
           jdbc.sql("DELETE FROM payment WHERE run_id = ?").param(runId).update();
           jdbc.sql("DELETE FROM seat_hold WHERE run_id = ?").param(runId).update();
           jdbc.sql("DELETE FROM seat WHERE run_id = ?").param(runId).update();

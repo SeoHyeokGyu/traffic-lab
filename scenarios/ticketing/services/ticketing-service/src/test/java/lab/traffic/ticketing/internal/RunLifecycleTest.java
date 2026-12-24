@@ -158,6 +158,29 @@ class RunLifecycleTest extends TicketingServiceTestBase {
     prepare(settings("no-lock", Map.of()));
   }
 
+  /** 정리에 실패한 실험은 자리를 내주고, 남은 행은 다음 prepare 가 지운다. */
+  @Test
+  void nextRunCanPrepareAfterAFailedReset() throws SQLException {
+    UUID failed = prepare(settings("no-lock", Map.of("dbPoolSize", 4)));
+    try (Connection blocker = openConnection()) {
+      blocker.setAutoCommit(false);
+      blocker.createStatement().execute("SELECT 1 FROM seat FOR UPDATE");
+
+      post(failed, "reset", null);
+
+      assertThat(awaitTask(failed, "reset")).containsEntry("state", "FAILED");
+      blocker.rollback();
+    }
+    assertThat(count("seat", failed)).isEqualTo(30);
+    // 데이터를 못 지워도 풀은 기본 크기로 돌아간다.
+    await("풀 복원", () -> connections() == HOLD_POOL_DEFAULT + CONTROL_POOL);
+
+    UUID next = prepare(settings("no-lock", Map.of()));
+
+    assertThat(count("seat", failed)).isZero();
+    assertThat(count("seat", next)).isEqualTo(30);
+  }
+
   /** 준비의 어느 지점에 reset 이 닿든 좌석이 남지 않는다. */
   @RepeatedTest(20)
   void resetAtAnyPointOfPrepareLeavesNoSeats() {
