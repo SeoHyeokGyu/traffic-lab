@@ -25,7 +25,7 @@
 | §9 #8 (결정 010) | 서비스별 메모리, 남는 메모리 | `features.md:836`, 결정 010 "나눌 때를 위한 규칙" |
 | §9 #11 | 대상 서비스를 모두 띄웠을 때의 메모리와 잡음 | `features.md:861`, `compose.scenarios.yaml:4` |
 | 결정 007 남은 것 | 실험 중 Prometheus 수집 주기 | 결정 007 "남은 것", `prometheus.yml:1` |
-| Compose 자원 상한 | 컨테이너별 CPU · 메모리 상한 | `compose.platform.yaml:5`, `:132`, `compose.datastores.yaml:4`, `compose.scenarios.yaml:14` |
+| Compose 자원 상한 | 컨테이너별 CPU · 메모리 상한 | `compose.platform.yaml`의 머리 주석 · `load-runner` 주석, `compose.datastores.yaml`의 머리 주석, `compose.scenarios.yaml:14` |
 | 결정 019 | `cpuset` 효과, 잡음 표시 기준, 다른 서비스가 견디는 부하 상한 | 결정 019 "줄이는 방법" |
 | 결정 017 "다시 볼 조건" | 도착 간격 오차, 생성기 CPU | 결정 017, `roadmap.md:74` |
 
@@ -62,6 +62,7 @@
 - 6초 동안 호스트 CPU는 25 ~ 63%가 사용 중이었다. 코어로는 1.0 ~ 2.5개다(`vmstat 1 6`의 `us + sy`).
 - load average는 10.3 / 9.3 / 7.4였다(`uptime`). 4코어에서 실행 대기가 이미 쌓여 있다.
 - 한 번 본 값이다. 시간대별로 어떻게 바뀌는지는 미확인이며 단계 0에서 잰다.
+- 컨테이너 밖에서도 CPU를 쓴다. 서버에서 짧게 본 표본에서 호스트 전체 CPU에서 컨테이너 합계를 뺀 값이 약 0.3 ~ 1.7코어였다. 그래서 다른 앱 컨테이너 합계만 세면 여유를 크게 본다. 짧은 표본이며 하루 관찰 결과가 아니다.
 
 결정 019의 여유 약 9GB는 traffic-lab이 떠 있을 때(약 3GB 사용) 잰 값이고, 결정 013의 약 11GB는 M1 때 값이다. 이번에 본 available(11.1 ~ 11.5GiB)은 traffic-lab이 내려간 상태의 값이다. 잰 시점이 다를 뿐 서로 어긋나지 않는다. 서버에는 사용량 이력이 없어 하루 중 최솟값은 미확인이며 단계 0에서 잰다. 기준으로 쓸 숫자는 §5.4의 규칙으로 정한다.
 
@@ -71,15 +72,15 @@
 
 | 컨테이너 | 메모리 | CPU | 위치 |
 | --- | --- | --- | --- |
-| `discovery-server`, `config-server`, `gateway`, `experiment-service`, `sample-service` | 512m | 0.5 | `compose.platform.yaml:9-10` |
-| `load-runner` | 768m | 1.0 | `compose.platform.yaml:134-135` |
-| `edge` | 64m | 0.25 | `compose.platform.yaml:163-164` |
-| `platform-db` | 512m | 0.5 | `compose.datastores.yaml:11-12` |
-| `target-db` | 1g | 1.0 | `compose.datastores.yaml:30-31` |
-| `redis` | 256m (maxmemory 192mb) | 0.5 | `compose.datastores.yaml:49-51` |
-| `kafka` | 1g (힙 512m) | 1.0 | `compose.datastores.yaml:62-63`, `:79` |
-| `toxiproxy` | 64m | 0.25 | `compose.datastores.yaml:93-94` |
-| `prometheus` | 512m | 0.5 | `compose.datastores.yaml:100-101` |
+| `discovery-server`, `config-server`, `gateway`, `experiment-service`, `sample-service` | 512m | 0.5 | `compose.platform.yaml` `x-spring-service`의 `mem_limit` · `cpus` |
+| `load-runner` | 768m | 1.0 | `compose.platform.yaml` `load-runner`의 `mem_limit` · `cpus` |
+| `edge` | 64m | 0.25 | `compose.platform.yaml` `edge`의 `mem_limit` · `cpus` |
+| `platform-db` | 512m | 0.5 | `compose.datastores.yaml` `platform-db`의 `mem_limit` · `cpus` |
+| `target-db` | 1g | 1.0 | `compose.datastores.yaml` `target-db`의 `mem_limit` · `cpus` |
+| `redis` | 256m (maxmemory 192mb) | 0.5 | `compose.datastores.yaml` `redis`의 `mem_limit` · `cpus` · `--maxmemory` |
+| `kafka` | 1g (힙 512m) | 1.0 | `compose.datastores.yaml` `kafka`의 `mem_limit` · `cpus` · `KAFKA_HEAP_OPTS` |
+| `toxiproxy` | 64m | 0.25 | `compose.datastores.yaml` `toxiproxy`의 `mem_limit` · `cpus` |
+| `prometheus` | 512m | 0.5 | `compose.datastores.yaml` `prometheus`의 `mem_limit` · `cpus` |
 | `ticketing-service`, `subscription-service` | 512m | 0.5 | `compose.scenarios.yaml:15-16` |
 
 - 기본으로 뜨는 14개(`sample` profile 제외)의 합계는 메모리 7,296MB, CPU 8.0개다. 서버는 4코어다.
@@ -97,7 +98,7 @@
 | 1초 지표 저장 | **메모리에만 있다.** DB에는 실험 상세와 상태 전이만 남는다. `experiment-service`가 다시 뜨면 1초 지표가 사라진다 | `StoredRun:16`, `V1__experiment_runs.sql` |
 | 서버 지표(Prometheus) → `experiment-service` | **없음.** Prometheus를 조회하는 코드가 없다. `MetricSample.targetCpu`, `dbActiveConnections`는 채워지지 않는다 | `experiment-service` 소스에 Prometheus 조회 없음, `contract.yaml:1273-1279`. `targetCpu`의 정의는 결정 007 경로와 맞지 않는다(§9 #6) |
 | 허용 범위 서버 검증 | 없음(M3 A 항목). 실행 API는 시나리오가 있는지만 본다 | `ExperimentOrchestrator:114`, `milestones.md:179` |
-| 실험 중 배포 금지 | 없음. 측정 중에 `main`에 머지되면 배포가 컨테이너를 다시 띄운다 | `deploy.sh:42` NOTE, `milestones.md:175` |
+| 실험 중 배포 금지 | 없음. 측정 중에 `main`에 머지되면 배포가 컨테이너를 다시 띄운다 | `deploy.sh`의 "실험 중 배포 금지" NOTE, `milestones.md:175` |
 | 호스트 메모리 자동 중단 | 없음(M4 B 항목). 명세 초안은 호스트 메모리 90% 이상이 3초 연속이면 ABORTED | `features.md:285`, `:291`, `milestones.md:216` |
 
 **실행할 수 있는 시나리오**
@@ -109,7 +110,7 @@
 | 5.1 티켓 | 계약만 응답하는 스텁. `prepare` · `verify` · `reset`이 TODO | 없음. `load-runner`가 묶지 않는다 | 불가. "락 없음" · "비관적 락"과 `load` 모듈이 먼저 필요하다 |
 | 5.3 배달 | 없음 | 없음 | 불가 |
 
-근거: `SampleLoadScenario:21`, `HelloController:20`, `compose.platform.yaml:85`, `TicketingScenarioController:25` 주석, `settings.gradle.kts`, `load-runner/build.gradle.kts`(`runtimeOnly`가 sample · subscription 둘), `milestones.md:142`, `:149`, `:154`.
+근거: `SampleLoadScenario:21`, `HelloController:20`, `compose.platform.yaml`의 `sample-service.profiles`, `TicketingScenarioController:25` 주석, `settings.gradle.kts`, `load-runner/build.gradle.kts`(`runtimeOnly`가 sample · subscription 둘), `milestones.md:142`, `:149`, `:154`.
 
 ### 2.4 부하 생성기가 재는 것과 어긋나는 곳
 
@@ -189,20 +190,27 @@ B의 M2 항목(`milestones.md:147`)이 닫히는 조건을 숫자로 적는다. 
 
 **다른 앱과 부딪히지 않게**
 
-- 측정하는 동안 배포 잠금 파일(`~/.traffic-lab-deploy.lock`)을 `flock`으로 잡는다. 배포 스크립트가 같은 파일을 `flock -n`으로 잡으므로(`deploy.sh:18`, `:32-33`), 그 사이 들어온 자동 배포는 "another deploy is running"으로 실패하고 컨테이너를 건드리지 않는다. 측정이 끝나면 실패한 배포를 다시 돌린다.
+- 측정하는 동안 배포 잠금 파일(`~/.traffic-lab-deploy.lock`)을 `flock`으로 잡는다. 배포 스크립트가 같은 파일을 `flock -n`으로 잡으므로(`deploy.sh`의 `LOCK_FILE`, `flock -n 9`), 그 사이 들어온 자동 배포는 "another deploy is running"으로 실패하고 컨테이너를 건드리지 않는다. 측정이 끝나면 잠금을 풀고 최신 `main`을 한 번 배포한다. 실패한 실행 여러 개를 다시 돌리지 않는다.
 - 계단 실행의 중단 조건(§4.2 단계 3)에 다른 앱 보호 조건을 넣는다. 다른 앱 컨테이너, Caddy, VoidAuth는 건드리지 않는다.
 - 시간대는 단계 0에서 잰 값으로 고른다.
 - 호스트 메모리 자동 중단이 아직 없으므로(§2.3) 측정 도구가 호스트 메모리 85%에서 경고하고, 사람이 `POST /api/runs/{runId}/cancel`로 멈춘다. 명세 초안의 자동 중단 기준(90%, 3초 연속) 대신 85%로 정했다. 제품의 자동 중단이 아직 구현되지 않아 측정은 더 일찍 멈춘다(§9 #2).
+
+**서버에서 컨테이너를 손으로 다시 만들 때**
+
+- 서버의 `infra/`에서 `IMAGE_TAG`에 서버 저장소 `HEAD`의 앞 12자리를 넣고 띄운다: `IMAGE_TAG=$(git rev-parse HEAD | cut -c1-12) docker compose up -d --no-build --pull never`. `dev` 태그를 쓰거나 서버에서 빌드하지 않게 하려는 것이다.
+- `HEAD`는 배포가 실패하면 배포된 커밋과 다를 수 있다. 먼저 `~/.traffic-lab-deploy.last`와 같은지 보고, 다르면 배포를 성공시킨 뒤에 한다.
+- `PROMETHEUS_CONFIG_HASH` 없이 전체를 `up`하면 `prometheus`도 다시 만들어진다.
+- 서비스를 내릴 때는 `docker compose stop <서비스>`면 된다.
 
 ### 4.2 단계
 
 **단계 0. 준비와 점검 (반나절)**
 
-3번(하루 관찰)만 traffic-lab을 내린 채 먼저 한다. 2026-12-22 주에 시작한다(A의 M2가 12/28에 끝난다). 관찰하는 동안에는 배포 대상 경로의 변경을 `main`에 머지하지 않는다. 머지하면 traffic-lab이 자동으로 다시 배포된다. 1 · 2 · 4번은 traffic-lab이 떠 있어야 하므로 다시 띄운 직후, 단계 1을 시작할 때 한다(§9 #12).
+3번(하루 관찰)만 traffic-lab을 내린 채 먼저 한다. 2026-12-22 주에 시작한다(A의 M2가 12/28에 끝난다). 하루 관찰은 2026-12-23 00:48 KST에 시작했고 2026-12-24 00:48 KST에 끝난다. 관찰하는 동안에는 배포 대상 경로의 변경을 `main`에 머지하지 않는다. 머지하면 traffic-lab이 자동으로 다시 배포된다. 1 · 2 · 4번은 traffic-lab이 떠 있어야 하므로 다시 띄운 직후, 단계 1을 시작할 때 한다(§9 #12).
 
-1. `infra/`에서 `COMPOSE_PROFILES=sample`로 띄운다. 띄우는 명령은 `setup.md`에 쓴 그대로 쓴다(§6.2의 확인을 겸한다).
+1. 보통의 배포로 띄운다. `gh workflow run ci.yml --ref main`을 실행하거나, 머지에 따른 자동 배포를 쓴다. 서버의 `infra/`에서 Compose를 손으로 실행하면 `IMAGE_TAG`가 `dev`로 남는데, 서버에는 그 이미지가 없어 Compose가 서버에서 빌드하려 할 수 있다. `sample-service`가 뜨려면 서버의 `COMPOSE_PROFILES`에 `sample`이 있어야 한다. 이때 확인한다.
 2. JVM이 컨테이너를 어떻게 보는지 기록한다. 서비스마다 `docker compose exec <서비스> java -XX:+PrintFlagsFinal -version`에서 GC 종류와 `ActiveProcessorCount`, 힙 최대를 적는다(§2.2의 미확인 항목).
-3. 다른 앱의 CPU와 호스트 메모리를 본다. 측정 도구를 하루 동안 1분 간격으로 돌려, 다른 앱 합계 CPU(코어)의 시간대별 중앙값과 최대를 낸다. 같은 하루 동안 `MemAvailable`과 스왑 사용량을 기록해 `MemAvailable`의 최솟값(§5.4의 예산에 쓴다)과 스왑 사용량을 낸다. traffic-lab은 내려간 상태로 둔다. 측정에 쓸 시간대를 여기서 고른다.
+3. 다른 앱의 CPU와 호스트 메모리를 본다. 측정 도구를 하루 동안 1분 간격으로 돌려, 다른 앱 합계 CPU(코어)의 시간대별 중앙값과 최대를 낸다. 컨테이너 밖에서 쓰는 CPU가 있으므로(§2.1) 호스트 전체 CPU와 컨테이너 밖 CPU도 함께 본다. 요약 스크립트 `summarize.sh host`(PR #35)의 "호스트 CPU 중앙값", "호스트 CPU 최대", "컨테이너 밖 CPU 중앙값" 열이다. 같은 하루 동안 `MemAvailable`과 스왑 사용량을 기록해 `MemAvailable`의 최솟값(§5.4의 예산에 쓴다)과 스왑 사용량을 낸다. traffic-lab은 내려간 상태로 둔다. 측정에 쓸 시간대는 §5.6의 규칙으로 여기서 고른다.
 4. 관문 1을 확인한다.
 
 **단계 1. 유휴 메모리 (1시간)** — 항목 3, §9 #8 · #11
@@ -238,7 +246,7 @@ B의 M2 항목(`milestones.md:147`)이 닫히는 조건을 숫자로 적는다. 
 | C (고정) | 코어 3: `load-runner` / 코어 2: `gateway` + 대상 서비스 / 코어 1: `target-db`(와 그 시나리오가 쓰는 Redis · Kafka) / 코어 0: 나머지 플랫폼 컨테이너 |
 
 - 두 조건에서 `cpus` 상한은 그대로 둔다. 코어 배치만 다르게 한다.
-- 고정은 측정용 Compose 덮어쓰기 파일(§7)로 넣고 컨테이너를 다시 만든다. JVM은 뜰 때 CPU 수를 읽으므로 실행 중에 바꾸지 않는다(`features.md:107`).
+- 고정은 측정용 Compose 덮어쓰기 파일(§7)로 넣고 컨테이너를 다시 만든다(명령은 §4.1). JVM은 뜰 때 CPU 수를 읽으므로 실행 중에 바꾸지 않는다(`features.md:107`).
 - 부하: 단계 3 한계의 50%, 표준 프로필.
 - 순서: N → C → C → N 네 묶음, 묶음마다 웜업 1회 + 5회. 시간에 따라 다른 앱 사용량이 바뀌는 것을 상쇄하려고 순서를 뒤집어 넣는다. 조건마다 10회가 모인다.
 - 실행마다 적는 것: 평균 TPS, 유지 구간 p50 · p95 · p99, 실패율, 다른 앱 합계 CPU(유휴 구간 · 실행 중), 호스트 전체 CPU, 측정 대상 컨테이너별 CPU와 스로틀 횟수.
@@ -256,7 +264,7 @@ B의 M2 항목(`milestones.md:147`)이 닫히는 조건을 숫자로 적는다. 
 **단계 6. Prometheus 수집 주기 (2시간)** — 항목 2
 
 - 수집 주기 15초(지금) / 5초 / 2초 / 1초로 바꿔 가며, 단계 4와 같은 부하를 조건마다 웜업 1회 + 3회 돌린다. 모든 대상 서비스를 띄운 상태로 한다.
-- 주기는 서버 작업 폴더의 `prometheus.yml`을 고치고 `prometheus`만 다시 띄워 바꾼다. 측정이 끝나면 되돌린다. 배포 잠금을 잡고 있으므로 그 사이 배포가 덮어쓰지 않는다.
+- 주기는 서버 작업 폴더의 `prometheus.yml`을 고치고 `docker compose restart prometheus`로 적용한다. 마운트한 파일의 내용만 바뀌면 `up -d`로는 반영되지 않을 수 있다. 측정이 끝나면 파일을 되돌리고 같은 명령으로 다시 적용한다. 배포 잠금을 잡고 있으므로 그 사이 배포가 덮어쓰지 않는다.
 - 조건마다 적는 것: 대상별 수집 시간(`scrape_duration_seconds`)의 최대, `prometheus` 컨테이너 CPU · 메모리, 시계열 수(`prometheus_tsdb_head_series`), 볼륨 증가량, 측정 대상의 평균 TPS와 p99.
 
 ## 5. 결정 방법
@@ -293,7 +301,7 @@ B의 M2 항목(`milestones.md:147`)이 닫히는 조건을 숫자로 적는다. 
 
 | 선택지 | 고르는 조건 |
 | --- | --- |
-| 모두 항상 띄움 (지금 Compose의 임시 상태. 선택지에 넣는 것은 팀 확인 필요) | 세 시나리오의 대상 서비스와 저장소를 모두 띄운 상한 합계가 메모리 예산 안에 들고 1GB 이상 남는다. 그리고 쓰지 않는 시나리오 서비스가 떠 있어도 잡음이 없다: 단계 4의 부하를 "다른 시나리오 서비스 띄움 / 내림"으로 5회씩 돌려 p99 중앙값 차이가 반복 편차보다 작다 |
+| 모두 항상 띄움 (지금 Compose의 임시 상태. 선택지에 넣는 것은 팀 확인 필요) | 세 시나리오의 대상 서비스와 저장소를 모두 띄운 상한 합계가 메모리 예산 안에 들고 1GB 이상 남는다. 그리고 쓰지 않는 시나리오 서비스가 떠 있어도 잡음이 없다: 단계 4의 부하를 "다른 시나리오 서비스 띄움 / 내림"으로 5회씩 돌려 p99 중앙값 차이가 반복 편차보다 작다(서버에서 띄우고 내리는 법은 §4.1) |
 | 사람이 profile로 띄움 (§9 #11 권장안) | 위 조건 중 하나라도 안 맞는다. `compose.scenarios.yaml`에 시나리오별 profile을 넣고 `setup.md`에 바꾸는 방법을 쓴다 |
 | 플랫폼이 띄움 | 이 측정으로는 고르지 않는다. 자원 상한 선택(F-EXP-05, P1)을 넣기로 할 때 다시 정한다. Docker 제어 권한이 필요하다(`features.md:831-832`) |
 
@@ -315,7 +323,7 @@ B의 M2 항목(`milestones.md:147`)이 닫히는 조건을 숫자로 적는다. 
 - 원칙: 허용 상한 부하에서 병목이 대상 서비스나 대상 DB에 있어야 한다. 부하 생성기와 Gateway가 먼저 막히면 전략 차이가 가려진다.
 - `load-runner`: 허용 상한 부하에서 CPU가 상한의 80% 미만이 되는 가장 작은 값(0.25 단위).
 - `gateway`: 허용 상한 부하에서 스로틀이 없고 CPU가 상한의 80% 미만인 가장 작은 값. 5.1의 대기열 · 토큰 버킷이 Gateway 설정을 실험 조건으로 쓰기 시작하면(M4) 다시 본다.
-- 대상 서비스, `target-db`: 고정값으로 두되(`features.md` §7 "자원 고정"), `load-runner` + 대상 서비스 + `target-db` + `gateway` 상한의 합이 4 − (다른 앱 합계 CPU의 측정 시간대 중앙값) − 0.5를 넘지 않게 한다(`features.md:301`의 취지).
+- 대상 서비스, `target-db`: 고정값으로 두되(`features.md` §7 "자원 고정"), `load-runner` + 대상 서비스 + `target-db` + `gateway` 상한의 합이 4 − (traffic-lab을 내린 상태에서 잰 호스트 전체 CPU의 측정 시간대 중앙값) − 0.5를 넘지 않게 한다(`features.md:301`의 취지).
 - 플랫폼 · 저장소(측정 경로 밖): 단계 5에서 본 CPU 최대 × 2, 최소 0.25. 스로틀이 없어야 한다.
 - 단계 0에서 JVM이 CPU를 1개로 보는 것이 확인되면, 상한을 바꿔도 JVM 설정이 따라 바뀌지 않게 `-XX:ActiveProcessorCount`를 명시할지 같이 정한다.
 
@@ -327,7 +335,7 @@ Compose 값 변경은 배포를 바꾸는 작업이다. 결정 기록과 같은 
   1. 수집 시간의 최대가 주기의 25% 미만
   2. `prometheus` 컨테이너 CPU 평균이 상한의 50% 미만, 메모리 최대가 상한의 70% 미만
   3. 측정 대상의 평균 TPS와 p99 중앙값이 15초 조건과 견줘 반복 편차 안
-  4. 15일 보관(`compose.datastores.yaml:105`) 기준으로 어림한 볼륨 크기가 2GB 미만. 넘으면 보관 기간을 줄이는 쪽을 먼저 본다
+  4. 15일 보관(`compose.datastores.yaml` `prometheus`의 `--storage.tsdb.retention.time`) 기준으로 어림한 볼륨 크기가 2GB 미만. 넘으면 보관 기간을 줄이는 쪽을 먼저 본다
 - 고른 주기를 실험 중과 평소에 똑같이 쓴다. 실험 때만 주기를 바꾸려면 설정 다시 읽기와 되돌리기가 필요해 복잡해진다. 평소에도 써도 되는 값이면 바꿀 이유가 없다.
 - 1초 · 2초가 통과하지 못하면 통과한 주기를 쓰고, 서버 지표 차트는 그 주기로만 갱신된다고 결정 기록에 적는다. 계약은 서버 지표가 없으면 null을 허용한다(`contract.yaml:1231`).
 - 결정 007의 "남은 것" 둘째 줄을 이 값으로 닫는다. `experiment-service`가 Prometheus를 조회하는 코드는 아직 없으므로(§2.3) 이번 결정은 수집 비용만 본다.
@@ -338,7 +346,7 @@ Compose 값 변경은 배포를 바꾸는 작업이다. 결정 기록과 같은 
 | --- | --- |
 | `cpuset`을 쓸지 | 조건 C의 p99 편차(10회)가 조건 N보다 30% 이상 작고, 평균 TPS 중앙값이 N보다 10% 넘게 낮지 않고, 다른 앱 보호 조건에 걸리지 않으면 쓴다. 아니면 쓰지 않는다. 10회씩이라 작은 차이는 가릴 수 없다. 30% 미만은 "차이 없음"으로 적는다 |
 | 잡음 표시 기준 | 단계 3 ~ 5의 모든 실행에서 "실행 중 다른 앱 합계 CPU(코어)"와 "그 설정의 p99 중앙값에서 벗어난 정도"를 짝지어 본다. p99가 10% 넘게 벗어나기 시작하는 다른 앱 CPU 값을 기준으로 삼는다. 관계가 보이지 않으면 관측값의 90번째 백분위를 기준으로 삼는다 |
-| 권장 시간대 | 단계 0에서 다른 앱 합계 CPU의 중앙값이 가장 낮은 연속 3시간 |
+| 권장 시간대 | 단계 0에서 호스트 전체 CPU의 중앙값이 가장 낮은 연속 3시간. 다른 앱 합계 CPU와 컨테이너 밖 CPU를 함께 적어 무엇이 쓰는지 확인한다 |
 | 다른 서비스가 견디는 부하 상한 | §5.1의 플랫폼 상한에 이미 들어 있다(다른 앱 보호 조건) |
 | 잡음 바닥 | 채택한 조건의 p99 편차. 전략 간 p99 차이가 이보다 작으면 "구분할 수 없음"으로 적는다. 결정 019의 "다시 볼 조건"(잡음 때문에 전략 차이를 구분할 수 없음)은 M3 데모 전 5.1 "락 없음"과 "비관적 락"의 차이로 판단한다 |
 
@@ -349,7 +357,7 @@ Compose 값 변경은 배포를 바꾸는 작업이다. 결정 기록과 같은 
 | 절 | 내용 |
 | --- | --- |
 | 1. 측정 환경 | 서버 사양, OS · Docker 버전, 측정 날짜와 시간대, 커밋 해시, 그때의 Compose 상한 표, JVM이 본 CPU 수와 GC 종류 |
-| 2. 다른 앱의 자원 사용 | 시간대별 다른 앱 합계 CPU, 메모리 여유(`MemAvailable` 최솟값), 스왑 사용량. 앱 이름은 적지 않고 합계만 적는다 |
+| 2. 다른 앱의 자원 사용 | 시간대별 다른 앱 합계 CPU, 호스트 전체 CPU, 컨테이너 밖 CPU, 메모리 여유(`MemAvailable` 최솟값), 스왑 사용량. 앱 이름은 적지 않고 합계만 적는다 |
 | 3. 서비스별 메모리 | 컨테이너마다 유휴 · 기동 중 · 부하 중 최대, JVM 힙 · 비힙. 담당(A · B · C)별로 행을 채운다 |
 | 4. 부하 생성기 정확도 | 관문 2의 표와 통과 여부. B가 채운다 |
 | 5. 플랫폼 한계 | `sample` 계단 표(목표 · 달성 TPS, 생성기 · Gateway CPU, 걸린 중단 조건), 가상 사용자당 메모리 |
@@ -385,11 +393,11 @@ Compose 값 변경은 배포를 바꾸는 작업이다. 결정 기록과 같은 
 | 호스트 기록 스크립트 (`infra/measure/`, bash) | 1초마다 `/proc/stat`(호스트 CPU), `/proc/meminfo`, `/proc/vmstat`(스왑), 컨테이너별 cgroup `cpu.stat`(사용 시간, 스로틀) · `memory.current` · `memory.peak`를 CSV로 남긴다. traffic-lab 컨테이너와 나머지를 갈라 합계를 낸다 | `docker stats`는 컨테이너가 50개 넘으면 1초 간격을 못 맞춘다. `sar` 등은 서버에 없다(§2.1). cgroup 파일은 읽기만 하면 된다 |
 | 실행 스크립트 (같은 폴더, bash + `curl` + `jq`) | 배포 잠금 잡기 → 설정 JSON으로 `POST /api/runs` → 끝날 때까지 상태 조회 → 상세와 1초 지표 저장 → 30초 쉼. 반복 횟수와 계단 목록을 인자로 받는다 | 실행 API를 그대로 쓴다. 새 API를 만들지 않는다 |
 | 요약 스크립트 (`jq`) | 실행 묶음에서 중앙값, 최소 ~ 최대, 편차를 내고 `baseline.md`에 붙일 표를 출력한다 | 그래프는 그리지 않는다. 필요하면 표를 손으로 옮긴다 |
-| `cpuset` 덮어쓰기 Compose 파일 (`infra/compose.cpuset.yaml`) | 조건 C의 코어 배치만 담는다. 측정 때만 `COMPOSE_FILE`에 더한다. 채택되면(§5.6) 기본 파일로 옮긴다 | 기본 Compose는 결정 전까지 바꾸지 않는다 |
+| `cpuset` 덮어쓰기 Compose 파일 (`infra/compose.cpuset.yaml`) | 조건 C의 코어 배치만 담는다. 측정 때만 `COMPOSE_FILE`에 더한다(다시 만드는 명령은 §4.1). 채택되면(§5.6) 기본 파일로 옮긴다 | 기본 Compose는 결정 전까지 바꾸지 않는다 |
 
 만들지 않는 것: CI에서 도는 측정(측정은 서버에서만 뜻이 있다), 결과 대시보드, 수집 주기를 자동으로 바꾸는 장치, 실험별 호스트 CPU를 `experiment-service`에 저장하는 기능(§9).
 
-스크립트는 서버에서 `127.0.0.1`의 `edge` 포트로 실행 API를 부른다(`compose.platform.yaml:166`, `nginx.conf:14`). 서버에서 쓰는 실제 포트 값은 미확인이다(서버 `.env`를 읽지 않았다). 원본 파일은 저장소 밖 폴더에 두고, `baseline.md`에는 요약 표만 넣는다(§9 열린 질문 7).
+스크립트는 서버에서 `127.0.0.1`의 `edge` 포트로 실행 API를 부른다(`compose.platform.yaml`의 `edge.ports`, `nginx.conf:14`). 서버에서 쓰는 실제 포트 값은 미확인이다(서버 `.env`를 읽지 않았다). 원본 파일은 저장소 밖 폴더에 두고, `baseline.md`에는 요약 표만 넣는다(§9 열린 질문 7).
 
 ## 8. 위험과 대안
 
