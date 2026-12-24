@@ -1,6 +1,7 @@
 package lab.traffic.ticketing.hold;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -8,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
@@ -155,9 +157,11 @@ class PaymentExpiryConcurrencyTest extends TicketingServiceTestBase {
   /** 점유, 결제, 만료를 짧은 점유 시간으로 섞는다. 서로 맞물려 멈추면 PostgreSQL 이 하나를 죽이고 500 이 나온다. */
   @ParameterizedTest
   @ValueSource(strings = {"no-lock", "pessimistic-lock"})
-  void holdPaymentAndExpiryDoNotDeadlock(String strategyId) throws Exception {
+  void holdPaymentAndExpiryDoNotDeadlock(String strategyId, TestReporter reporter)
+      throws Exception {
     UUID runId = prepare(settings(strategyId, Map.of("seatCount", 2, "holdSeconds", 1)));
-    long deadlocksBefore = deadlocks();
+    long statisticsBefore = deadlocks();
+    long logBefore = deadlocksInServerLog();
     AtomicBoolean stop = new AtomicBoolean();
     List<String> answers = Collections.synchronizedList(new ArrayList<>());
     try (var people = Executors.newVirtualThreadPerTaskExecutor();
@@ -181,12 +185,23 @@ class PaymentExpiryConcurrencyTest extends TicketingServiceTestBase {
       }
     }
 
-    assertThat(answers)
-        .contains("200 null", "409 HOLD_EXPIRED")
-        .allMatch(
-            List.of("201 null", "200 null", "409 SEAT_TAKEN", "409 SOLD_OUT", "409 HOLD_EXPIRED")
-                ::contains);
-    assertThat(deadlocks()).isEqualTo(deadlocksBefore);
+    Map<String, Long> counts =
+        answers.stream()
+            .collect(Collectors.groupingBy(a -> a, TreeMap::new, Collectors.counting()));
+    reporter.publishEntry("hold, payment, expiry " + strategyId, counts.toString());
+    // 만료 작업이 희생되면 5xx 없이 다음 주기에 다시 돈다. 그래서 응답과 DB 를 따로 보고, 하나가 실패해도 나머지를 확인한다.
+    assertAll(
+        () ->
+            assertThat(counts.keySet())
+                .as("응답별 수 %s", counts)
+                .isSubsetOf(
+                    "201 null", "200 null", "409 SEAT_TAKEN", "409 SOLD_OUT", "409 HOLD_EXPIRED"),
+        () -> assertThat(deadlocksInServerLog()).as("서버 로그의 교착").isEqualTo(logBefore),
+        () -> assertThat(deadlocks()).as("통계의 교착").isEqualTo(statisticsBefore),
+        () ->
+            assertThat(counts)
+                .as("결제와 만료가 모두 일어나야 경합을 본 것이다")
+                .containsKeys("200 null", "409 HOLD_EXPIRED"));
   }
 
   private void holdThenPay(UUID runId, String userId, Connection reopening, List<String> answers)
