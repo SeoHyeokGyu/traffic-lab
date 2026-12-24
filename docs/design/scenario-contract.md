@@ -48,6 +48,13 @@
 
 **설정 검사는 두 단계다.** 항목별 범위(`minimum`, `maximum`, `options`)는 플랫폼이 manifest로 검사한다. 항목끼리의 조건(예: 좌석 수 < 가상 사용자 수)은 manifest로 표현하지 않고 `validate`가 검사한다. 조건을 선언형으로 만들면 표현식 언어가 필요해져서다. 화면에는 `constraintNote`로 미리 보여준다.
 
+**알려진 빈틈.** 아래는 의도한 동작이 아니라 위 규칙과 어긋나 있는 지금 구현이다. 대상 서비스 쪽 설명은 5.1 기준이다.
+
+- `experiment-service`는 `validate`를 부르지 않고 항목별 범위도 검사하지 않는다. 5.1은 `prepare`에서 검사해 400으로 거절하므로, 잘못된 설정의 실험은 FAILED(`PREPARE_FAILED`)로 끝난다.
+- `experiment-service`가 실험 도중 정상 종료하면(재배포 등) `reset`을 보내지 않는다. 실험을 FAILED로 저장해 다시 떠도 정리하지 않는다. 강제 종료로 실험이 끝나지 않은 채 남으면 다시 뜰 때 `reset`을 보낸다.
+- "실행 중이면 409"와 "`reset`이 실패하면 다음 `prepare`가 지운다"가 부딪친다. 앞 실험의 `reset`이 성공하지 않았어도 5.1이 다음 `prepare`를 받는 것은 `reset` 작업이 `FAILED`이거나, `reset` 없이 `prepare`가 `FAILED`일 때뿐이다. `reset`이 닿지 않았거나 아직 도는 중이면 409다. 닿지 않은 경우는 `ticketing-service`를 다시 띄우거나 그 `runId`로 `POST reset`을 직접 보내야 풀린다.
+- 5.1은 정리한 `runId`(최근 16개)의 `prepare`를 409로 거절한다. 늦게 도착한 요청이 끝난 실험을 되살리지 않게 한다.
+
 ## 3. manifest
 
 - **비교 축:** 5.1처럼 축이 둘이면 `axes`에 둘을 두고, 다른 축은 `fixedStrategyId`로 고정한다. 실험은 `{axisId, strategyId}` 하나를 고른다.
@@ -114,3 +121,4 @@ manifest의 `responseClasses`는 화면용 설명일 뿐 규칙이 아니다. �
 - 3주차 (PR #25): 장애 경로 `PUT` · `DELETE /internal/scenario/runs/{runId}/faults`, `Manifest.faultTargets`, `FaultKind`, 오류 코드 `FAULT_INJECTION_FAILED`를 더함. 장애 값 범위를 좁히고 `faults`를 `maxItems: 1`로 둠. 근거는 [장애 조건 설정 형식](../deliverables/fault-condition-contract.md).
 - 3주차 (PR #26): 5.2 예시 manifest(`subscription-manifest.json`)를 더함.
 - 3주차: `contractVersion`을 0.2로 올림(§9). PR #25가 `ScenarioApi`에 구현할 경로를 더했기 때문이다. 세 서비스의 `DELETE faults`가 404를 돌려주던 것을 계약대로 204로 고침.
+- 4주차: §2에 지금 구현의 알려진 빈틈(설정 검사, `reset`이 닿지 않을 때의 409)을 적음. 계약(`contract.yaml`)은 바꾸지 않음.

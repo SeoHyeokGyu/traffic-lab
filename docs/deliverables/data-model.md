@@ -51,7 +51,7 @@ erDiagram
 | --- | --- | --- |
 | `run_id` | uuid | PK 1 |
 | `seat_id` | text | PK 2. `열-번호` (예 `A-12`) |
-| `row_label` | text | 열 (`A`, `B`, ...). 앞자리 몰림 분포가 쓴다 |
+| `row_label` | text | 열 (`A`, `B`, ...) |
 | `seat_number` | int | 열 안의 번호 |
 | `status` | text | `AVAILABLE`, `HELD`, `SOLD` |
 | `version` | int | 낙관적 락 버전 |
@@ -114,7 +114,7 @@ erDiagram
 | `noDoubleSale` 같은 좌석이 두 명 이상에게 확정된 건수 = 0 | 전체 | `seat_hold`: `status = 'PAID'`를 `seat_id`로 묶어 2건 이상인 좌석 수 |
 | `confirmedEqualsPaid` 확정된 좌석 수 = 결제 완료 수 | 전체 | `seat`: `status = 'SOLD'` 수 / `payment` 행 수 |
 | `noStaleHold` 만료됐는데 점유로 남은 좌석 = 0 | 전체 | `seat_hold`: `status = 'HELD'`이고 `expires_at` < 검증 시각 - 1초(만료 작업 주기). VERIFYING 유예 시간이 지난 뒤 센다 |
-| `holdResponsesRecorded` 점유 성공 응답 수 = 기록된 점유 수 | 전체 | 출처: 부하 집계의 점유 성공 수 / `seat_hold` 행 수 |
+| `holdResponsesRecorded` 점유 성공 응답 수 = 기록된 점유 수 | 전체 | 대상 서비스가 201로 답한 횟수(계약의 `verify`는 부하 집계를 넘기지 않는다) / `seat_hold` 행 수. 응답이 부하 생성기에 닿지 못한 경우(타임아웃, 끊긴 연결)는 잡지 못한다 |
 | `noHoldWithoutToken` 입장 토큰 없이 또는 만료된 토큰으로 처리된 점유 = 0 | Redis 대기열 | `seat_hold`: `admission_ticket_id`가 없거나 `held_at` > `admission_token_expires_at`. Redis 입장 표에 그 표가 있는지도 본다 |
 | `admissionOrder` 입장 순서가 진입 순서와 어긋난 건수 = 0 | Redis 대기열 | Redis 입장 표: `admittedSecond` 순으로 정렬했을 때 앞 초에 입장한 표의 `enteredSeq`가 뒤 초의 것보다 큰 경우. 같은 초 안은 따지지 않는다 |
 | `admissionRate` 초당 입장 인원 ≤ 허용 인원 | Redis 대기열 | `ticketing:{runId}:admitted:{epochSecond}`의 최댓값 |

@@ -16,7 +16,7 @@
 ## 1. 모듈
 
 - 플러그인 `traffic-lab.spring-service`, 의존은 `:platform:scenario-contract`만(§7.1 모듈 의존 규칙). Config · Eureka 클라이언트는 샘플 서비스와 같다.
-- `application.yml`에는 이름과 `spring.config.import: configserver:http://config-server:8888`(fail-fast)만 둔다. 나머지는 Config에서 받는다.
+- `application.yml`에는 이름, `spring.config.import: configserver:http://config-server:8888`(fail-fast), 코드 동작에 딸린 설정(가상 스레드, 오류 응답 형식 등)을 둔다. 환경에 따른 값은 Config에서 받는다.
 - `ScenarioApi`(생성된 계약 인터페이스)를 `internal` 패키지에서 구현한다. 계약과 다르면 컴파일이 실패한다.
 - manifest 원본은 계약 모듈의 예시 JSON(`platform/scenario-contract/src/main/openapi/examples/<시나리오>-manifest.json`) 하나다. 빌드할 때 `processResources`로 클래스패스에 복사해 읽는다. 계약 모듈의 테스트가 이 파일을 스키마로 검사한다.
 - 테이블은 모듈의 Flyway(`src/main/resources/db/migration`)가 만든다(결정 016). 스키마와 계정은 `target-db` 초기화 스크립트가 이미 만들었으므로 `create-schemas: false`로 둔다. 슈퍼유저 권한은 필요 없다.

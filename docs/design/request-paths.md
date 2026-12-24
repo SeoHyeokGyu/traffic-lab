@@ -75,7 +75,7 @@
 - 시나리오가 흉내 내는 실제 사용자 요청(좌석 선택, 청약 접수, 주문 등)이 지나간다.
 - Docker DNS 이름 `gateway:8080`으로 부른다. Eureka로 찾지 않는다. `load` 네트워크에는 `load-runner`와 부하용 `gateway`만 있다. `load-runner`는 플랫폼 DB, 대상 DB, Redis, Kafka, Toxiproxy, Eureka, Config, 대상 서비스(Gateway를 거치지 않는 직접 호출)에 닿지 않는다. `gateway`의 관리 포트 9090은 `load`에서도 닿지만 health, info, prometheus만 내보내므로 받아들인다(결정 018). `load`와 `control`은 `internal` 네트워크라 밖(인터넷)으로도 나가지 못한다.
 - `127.0.0.1`과 내부 네트워크에서만 받는다. 부하는 서버 안의 `load-runner`만 보내므로, 실행 상한 · 대기열 · 킬 스위치를 건너뛴 부하가 들어올 수 없다.
-- 입장 토큰 검증(5.1), 상관관계 ID와 `runId` 부착, rate limit(P1, 토큰 버킷)을 맡는다.
+- 입장 토큰 검증(5.1), 상관관계 ID와 `runId` 부착, rate limit(P1, 토큰 버킷)을 맡길 계획이며 **넷 다 아직 구현하지 않았다.** 지금은 라우팅과 `/internal/**` 차단만 한다. 5.1은 부하 시나리오가 `X-Run-Id` 헤더를 직접 보낸다.
 - Gateway 설정 자체가 실험 조건이다. 플랫폼 요청이 섞이지 않아 측정값이 깨끗하다.
 
 ## 7. `gateway` → 대상 서비스

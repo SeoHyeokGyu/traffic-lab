@@ -110,8 +110,8 @@ flowchart TB
 화면과 플랫폼 API는 진입점(`edge`)으로 들어오고, 부하는 Gateway로 들어간다. 부하용 Gateway가 포화돼도 취소와 킬 스위치가 동작하게 하려는 것이다([결정 기록 003](docs/deliverables/decisions/003-platform-api-entry.md)).
 서버 밖에 공개하는 것은 진입점뿐이다. 부하용 Gateway는 서버 안의 부하 생성기만 호출한다. 구간별 설명은 [요청 경로와 구간](docs/design/request-paths.md)에 있다.
 
-부하는 실제 사용자 요청과 같은 경로로 Gateway를 거쳐 대상 서비스에 들어간다. 티켓 예매의 입장 토큰 검증이
-Gateway에서 동작하기 때문이다. 장애 주입(Toxiproxy)은 `delivery-service`와 `external-mock` 사이에 넣는다.
+부하는 실제 사용자 요청과 같은 경로로 Gateway를 거쳐 대상 서비스에 들어간다. 티켓 예매의 입장 토큰 검증을
+Gateway에 둘 계획이기 때문이다(아직 구현 전). 장애 주입(Toxiproxy)은 `delivery-service`와 `external-mock` 사이에 넣는다.
 
 공통 인프라: Eureka(서비스 디스커버리), Spring Cloud Config(설정), Kafka(청약 접수), Redis, PostgreSQL,
 Prometheus · Grafana · Zipkin(관측).
@@ -123,7 +123,7 @@ Prometheus · Grafana · Zipkin(관측).
 | 서비스 | 역할 |
 | --- | --- |
 | `edge` | 플랫폼 진입점. 화면 정적 파일과 플랫폼 API(`/api/**`)를 받는 리버스 프록시 |
-| `gateway` | 부하 경로의 라우팅, 입장 토큰 검증, rate limit, 상관관계 ID |
+| `gateway` | 부하 경로의 라우팅, `/internal/**` 차단. 입장 토큰 검증, rate limit, 상관관계 ID는 아직 구현 전 |
 | `discovery-server` | Eureka 서버 |
 | `config-server` | Spring Cloud Config 서버 |
 | `experiment-service` | 실험 정의·실행·종료, 실행 이력과 결과 저장, 동시 실행 제어. 지표 모듈(요청 지표와 서버 지표를 모아 실행 단위로 SSE 전송)과 장애 주입 모듈(Toxiproxy로 지연·실패 주입)을 안에 둔다 |
@@ -141,7 +141,7 @@ Prometheus · Grafana · Zipkin(관측).
 | 백엔드 | Java 25 | 가상 스레드로 부하 생성, 대기열 순번 확인 같은 대량 동시 I/O를 스레드 풀 튜닝 없이 처리한다. 최신 LTS |
 | | Spring Boot 4.2 | Spring Cloud 2026.0과 짝을 맞춘다. Micrometer 기반 지표·추적이 기본으로 통합된다 |
 | | Gradle 멀티모듈 | 서비스 여러 개를 한 저장소에서 관리하고, `runId` 전파·이벤트 스키마 같은 공통 모듈을 모든 서비스가 같이 쓴다 |
-| Spring Cloud | Gateway | 대기열 입장 토큰 검증, 상관관계 ID를 부하가 몰리는 앞단 한 곳에서 처리한다. rate limit(토큰 버킷 전략)은 P1이다. Redis 토큰 버킷 rate limit이 있는 WebFlux 판을 쓴다([결정 기록 002](docs/deliverables/decisions/002-gateway-webflux.md)) |
+| Spring Cloud | Gateway | 대기열 입장 토큰 검증, 상관관계 ID를 부하가 몰리는 앞단 한 곳에서 처리할 계획이다(아직 구현 전). rate limit(토큰 버킷 전략)은 P1이다. Redis 토큰 버킷 rate limit이 있는 WebFlux 판을 쓴다([결정 기록 002](docs/deliverables/decisions/002-gateway-webflux.md)) |
 | | Eureka | 서비스 인스턴스를 늘리거나 줄여도 주소 수정 없이 라우팅된다. 인스턴스 수를 바꿔가며 실험할 때 필요하다 |
 | | Config | 전략별 설정값과 실행 상한을 재배포 없이 바꾸고, 어떤 설정으로 실행했는지 기록으로 남긴다 |
 | | OpenFeign | 서비스 간 동기 호출을 인터페이스 선언만으로 작성하고, Resilience4j를 붙이기 쉽다 |
