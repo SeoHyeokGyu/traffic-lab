@@ -15,6 +15,9 @@ dependencies {
     runtimeOnly("org.postgresql:postgresql")
 
     testImplementation("org.springframework.boot:spring-boot-starter-validation")
+    // 락과 풀은 실제 PostgreSQL 로만 확인할 수 있다. 로컬에 Docker 가 없으면 건너뛰고, CI 에서는 꼭 돈다(DockerCheck).
+    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter")
 }
 
 // manifest 원본은 계약 모듈의 예시 하나다. 손으로 복사하지 않고 빌드할 때 클래스패스에 넣는다.
