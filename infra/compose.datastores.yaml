@@ -92,6 +92,12 @@ services:
     restart: on-failure
     mem_limit: 64m
     cpus: 0.25
+    # 이미지에 셸과 curl 이 없다. 함께 든 CLI 로 API(8474)가 답하는지 본다.
+    healthcheck:
+      test: ["CMD", "/toxiproxy-cli", "list"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
 
   # 서버 지표 수집 (결정 기록 007). 대상은 Eureka 에서 찾는다.
   prometheus:
