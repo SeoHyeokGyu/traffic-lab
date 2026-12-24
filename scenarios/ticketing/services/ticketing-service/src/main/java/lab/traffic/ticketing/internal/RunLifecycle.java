@@ -1,17 +1,22 @@
 package lab.traffic.ticketing.internal;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import lab.traffic.contract.model.FieldError;
 import lab.traffic.contract.model.RunSettings;
 import lab.traffic.contract.model.TaskState;
 import lab.traffic.contract.model.TaskStatus;
+import lab.traffic.contract.model.VerifyStatus;
 import lab.traffic.ticketing.db.HoldPool;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 실험 하나의 준비와 정리(계약 문서 §2). 한 번에 실험 하나만 받는다.
@@ -21,15 +26,20 @@ import org.springframework.stereotype.Component;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-class RunLifecycle {
+public class RunLifecycle {
 
   private static final int REMEMBERED_RESETS = 16;
 
   private final RunPlanner planner;
   private final SeatStore seatStore;
   private final HoldPool holdPool;
+  private final RunVerifier verifier;
+  private final MeterRegistry meterRegistry;
+  private final JdbcClient jdbc;
+  private final TransactionTemplate transaction;
 
-  private Run current;
+  /** 바꾸는 것은 이 객체의 락 안에서만 한다. 부하 경로({@link #enter})는 락 없이 읽는다. */
+  private volatile Run current;
 
   /** 최근에 정리한 실험. 늦게 도착한 prepare 가 끝난 실험을 되살려 자리를 계속 차지하는 것도 이것으로 막는다. */
   private final Map<UUID, AsyncTask> resets =
@@ -55,7 +65,7 @@ class RunLifecycle {
     if (current != null && !isAbandoned(current)) {
       throw Problems.conflict("다른 실험이 준비 중이거나 실행 중이다. 요청한 runId: " + runId);
     }
-    Run run = new Run(runId, plan);
+    Run run = new Run(runId, plan, current);
     run.startPrepare(() -> prepare(run));
     current = run;
     return run.prepare().status();
@@ -68,8 +78,38 @@ class RunLifecycle {
   }
 
   private void prepare(Run run) {
+    run.quiescePrevious();
     holdPool.resize(run.plan().dbPoolSize());
     seatStore.recreate(run.id(), new SeatLayout(run.plan().seatCount()), run::isCancelled);
+    run.activate(
+        new RunMetrics(meterRegistry, run), active -> new RunMonitor(active, jdbc, transaction));
+  }
+
+  /** 요청 하나를 이 실험에 들여보낸다. 지금 요청을 받는 실험이 아니면 빈 값. 값이 있으면 {@link Run#leave()} 를 꼭 부른다. */
+  public Optional<Run> enter(UUID runId) {
+    Run run = current;
+    return run != null && run.id().equals(runId) && run.enter()
+        ? Optional.of(run)
+        : Optional.empty();
+  }
+
+  /** 검증을 시작하면 이 실험은 더는 요청을 받지 않는다. */
+  synchronized TaskStatus startVerify(UUID runId) {
+    Run run = requirePrepared(runId);
+    if (run.verify() == null) {
+      run.startVerify(() -> verifier.verify(run));
+    }
+    return run.verify().status();
+  }
+
+  synchronized VerifyStatus verifyStatus(UUID runId) {
+    Run run = requireCurrent(runId);
+    if (run.verify() == null) {
+      throw Problems.notFound("검증을 시작하지 않은 실험이다: " + runId);
+    }
+    TaskStatus status = run.verify().status();
+    VerifyStatus result = new VerifyStatus(runId, status.getState()).message(status.getMessage());
+    return status.getState() == TaskState.SUCCEEDED ? result.result(run.verifyResult()) : result;
   }
 
   synchronized TaskStatus prepareStatus(UUID runId) {
@@ -121,8 +161,10 @@ class RunLifecycle {
   private void reset(Run run) {
     run.prepare().await();
     try {
+      run.quiesce();
       seatStore.delete(run.id());
     } finally {
+      run.removeMetrics();
       restoreDefaultPool(run);
     }
     synchronized (this) {

@@ -9,7 +9,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 점유 · 결제 경로의 커넥션 풀. 실험마다 크기를 바꾼다. */
 @Component
@@ -20,10 +23,22 @@ public class HoldPool {
 
   private final HikariDataSource dataSource;
   private final HoldPoolProperties properties;
+  private final JdbcClient jdbc;
+  private final TransactionTemplate transaction;
 
   HoldPool(@Qualifier("hold") HikariDataSource dataSource, HoldPoolProperties properties) {
     this.dataSource = dataSource;
     this.properties = properties;
+    this.jdbc = JdbcClient.create(dataSource);
+    this.transaction = new TransactionTemplate(new JdbcTransactionManager(dataSource));
+  }
+
+  public JdbcClient jdbc() {
+    return jdbc;
+  }
+
+  public TransactionTemplate transaction() {
+    return transaction;
   }
 
   /**

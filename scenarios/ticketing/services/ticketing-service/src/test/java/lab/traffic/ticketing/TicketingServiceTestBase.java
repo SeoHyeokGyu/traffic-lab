@@ -8,6 +8,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -125,6 +126,86 @@ public abstract class TicketingServiceTestBase {
 
   protected Response get(UUID runId, String task) {
     return exchange(client -> client.get().uri("/internal/scenario/runs/{id}/{task}", runId, task));
+  }
+
+  protected Response hold(UUID runId, String seatId, String userId) {
+    return exchange(
+        client ->
+            client
+                .post()
+                .uri("/seats/{seatId}/hold", seatId)
+                .header("X-Run-Id", runId.toString())
+                .body(Map.of("userId", userId)));
+  }
+
+  protected Response pay(UUID runId, Object holdId) {
+    return exchange(
+        client ->
+            client
+                .post()
+                .uri("/holds/{holdId}/payment", holdId)
+                .header("X-Run-Id", runId.toString()));
+  }
+
+  /** verify 를 끝까지 돌리고 검증식 ID 별 결과를 돌려준다. */
+  @SuppressWarnings("unchecked")
+  protected Verification verify(UUID runId) {
+    assertThat(post(runId, "verify", null).code()).isEqualTo(202);
+    Map<String, Object> status = awaitTask(runId, "verify");
+    assertThat(status).as("verify: %s", status).containsEntry("state", "SUCCEEDED");
+    Map<String, Object> result = (Map<String, Object>) status.get("result");
+    Map<String, Integer> mismatches = new HashMap<>();
+    for (var check : (List<Map<String, Object>>) result.get("checks")) {
+      int count = (int) check.get("mismatchCount");
+      assertThat(check.get("passed")).isEqualTo(count == 0);
+      mismatches.put((String) check.get("id"), count);
+    }
+    return new Verification(
+        (boolean) result.get("passed"),
+        mismatches,
+        (List<Map<String, String>>) result.get("mismatches"),
+        (boolean) result.get("mismatchesTruncated"));
+  }
+
+  protected record Verification(
+      boolean passed,
+      Map<String, Integer> mismatchCounts,
+      List<Map<String, String>> samples,
+      boolean truncated) {}
+
+  /** 좌석 행을 잡아 그 좌석을 바꾸려는 트랜잭션을 멈춰 세운다. 연결을 닫으면 풀린다. */
+  protected static Connection lockSeat(UUID runId, String seatId) throws SQLException {
+    Connection connection = openConnection();
+    connection.setAutoCommit(false);
+    try (var statement =
+        connection.prepareStatement(
+            "SELECT 1 FROM seat WHERE run_id = ? AND seat_id = ? FOR UPDATE")) {
+      statement.setObject(1, runId);
+      statement.setString(2, seatId);
+      assertThat(statement.executeQuery().next()).isTrue();
+    }
+    return connection;
+  }
+
+  /** 락을 기다리는 서비스 쪽 연결 수. */
+  protected long waitingForLock() {
+    return jdbc.sql(
+            """
+            SELECT count(*) FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND datname = current_database()
+            """)
+        .query(Long.class)
+        .single();
+  }
+
+  /** 이 실험의 run_id 가 붙은 지표 값. 없으면 실패한다. */
+  protected double metric(String name, UUID runId) {
+    return management("/actuator/prometheus")
+        .lines()
+        .filter(line -> line.startsWith(name + "{") && line.contains("run_id=\"" + runId + "\""))
+        .mapToDouble(line -> Double.parseDouble(line.substring(line.lastIndexOf(' ') + 1)))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError("지표가 없다: " + name));
   }
 
   protected String management(String path) {

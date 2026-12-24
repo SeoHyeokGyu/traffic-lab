@@ -235,17 +235,6 @@ class RunLifecycleTest extends TicketingServiceTestBase {
     assertThat(count("seat", next)).isEqualTo(30);
   }
 
-  @Test
-  void verifyReportsNotPassedUntilImplemented() {
-    UUID runId = prepare(settings("no-lock", Map.of()));
-
-    assertThat(post(runId, "verify", null).code()).isEqualTo(202);
-    assertThat(get(runId, "verify").body().get("result"))
-        .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
-        .containsEntry("passed", false);
-    assertThat(post(UUID.randomUUID(), "verify", null).code()).isEqualTo(404);
-  }
-
   /** 연결 실패 직후에는 HikariCP 의 재시도 간격이 커넥션 대기 시간보다 길 수 있다. */
   @RepeatedTest(20)
   void poolCanBeResizedAgainRightAfterAFailure(RepetitionInfo repetition) {
