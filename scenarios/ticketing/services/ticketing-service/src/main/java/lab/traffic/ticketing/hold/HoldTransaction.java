@@ -42,7 +42,10 @@ class HoldTransaction {
                 return work.get();
               });
     } catch (DataAccessException e) {
-      if (SqlStates.has(e, SqlStates.LOCK_NOT_AVAILABLE)) {
+      // 모든 문장이 기본 키로 한 행을 다루므로 락 말고는 오래 걸릴 일이 없다. 락을 이어서 여러 번 기다리면 lock_timeout 이 아니라
+      // statement_timeout 이 먼저 닿는다. 어느 전략이든 같은 대기는 같은 코드로 답한다.
+      if (SqlStates.has(e, SqlStates.LOCK_NOT_AVAILABLE)
+          || SqlStates.has(e, SqlStates.QUERY_CANCELED)) {
         throw HoldRefusedException.lockTimeout();
       }
       throw e;

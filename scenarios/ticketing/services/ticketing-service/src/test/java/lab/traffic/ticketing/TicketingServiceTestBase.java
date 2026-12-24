@@ -275,6 +275,13 @@ public abstract class TicketingServiceTestBase {
         .single();
   }
 
+  protected long count(String table, UUID runId, String status) {
+    return jdbc.sql("SELECT count(*) FROM " + table + " WHERE run_id = ? AND status = ?")
+        .params(runId, status)
+        .query(Long.class)
+        .single();
+  }
+
   protected static RunSettings settings(String strategyId, Map<String, Object> overrides) {
     Map<String, Object> values = new HashMap<>(Map.of("seatCount", 30, "holdSeconds", 20));
     values.putAll(overrides);

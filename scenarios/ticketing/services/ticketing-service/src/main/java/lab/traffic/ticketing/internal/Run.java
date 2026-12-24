@@ -109,9 +109,12 @@ public final class Run {
   /** 이 실험(과 정리하지 못한 앞 실험)이 더는 DB 에 쓰지 않게 한다. 돌아온 뒤에 지운 행은 다시 생기지 않는다. */
   void quiesce() {
     quiescePrevious();
-    closeToRequests();
-    if (monitor != null) {
-      monitor.stop(DRAIN_LIMIT);
+    try {
+      closeToRequests();
+    } finally {
+      if (monitor != null) {
+        monitor.stop(DRAIN_LIMIT);
+      }
     }
   }
 

@@ -32,5 +32,5 @@ tasks.processResources {
 
 // 경합 테스트를 20번씩 되풀이해 오래 걸린다. 클래스마다 컨테이너와 포트가 따로라 나눠 돌려도 서로 닿지 않는다.
 tasks.test {
-    maxParallelForks = 2
+    maxParallelForks = 3
 }

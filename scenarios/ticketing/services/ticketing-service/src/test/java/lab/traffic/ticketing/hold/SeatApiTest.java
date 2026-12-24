@@ -202,13 +202,16 @@ class SeatApiTest extends TicketingServiceTestBase {
     assertThat(management("/actuator/prometheus")).doesNotContain(runId.toString());
   }
 
-  @Test
-  void lockTimeoutIsContention() throws SQLException {
-    UUID runId = prepare(settings("pessimistic-lock", Map.of("lockWaitSeconds", 1)));
+  /** 같은 대기는 어느 전략에서든 경합 실패다. 늦게 온 쪽은 락을 두 번 이어서 기다려 문장 제한 시간에 닿는다. */
+  @ParameterizedTest
+  @ValueSource(strings = {"no-lock", "pessimistic-lock"})
+  void lockTimeoutIsContention(String strategyId) throws SQLException {
+    UUID runId = prepare(settings(strategyId, Map.of()));
     long startNanos;
     try (Connection blocker = lockSeat(runId, "A-1")) {
       startNanos = System.nanoTime();
       var first = CompletableFuture.supplyAsync(() -> hold(runId, "A-1", "u-1"));
+      sleep(500);
       var second = CompletableFuture.supplyAsync(() -> hold(runId, "A-1", "u-2"));
 
       assertThat(refusal(first.join())).isEqualTo("409 LOCK_TIMEOUT");
@@ -216,11 +219,37 @@ class SeatApiTest extends TicketingServiceTestBase {
       blocker.rollback();
     }
 
-    // 여러 번 이어서 기다려도 제한 시간 + 여유 1초를 넘지 않는다.
+    // 락 대기 3초 + 문장 여유 1초, 늦게 온 쪽은 0.5초 뒤에 시작했다.
     assertThat(Duration.ofNanos(System.nanoTime() - startNanos))
-        .isBetween(Duration.ofMillis(900), Duration.ofMillis(3000));
+        .isBetween(Duration.ofMillis(4400), Duration.ofMillis(5500));
     assertThat(count("seat_hold", runId)).isZero();
     assertThat(metric("ticketing_lock_wait_seconds_count", runId)).isZero();
+  }
+
+  @Test
+  void lockWaitSecondsLimitsTheWait() throws SQLException {
+    UUID runId = prepare(settings("pessimistic-lock", Map.of("lockWaitSeconds", 1)));
+    try (Connection blocker = lockSeat(runId, "A-1")) {
+      long startNanos = System.nanoTime();
+      assertThat(refusal(hold(runId, "A-1", "u-1"))).isEqualTo("409 LOCK_TIMEOUT");
+      assertThat(Duration.ofNanos(System.nanoTime() - startNanos))
+          .isBetween(Duration.ofMillis(900), Duration.ofMillis(1900));
+      blocker.rollback();
+    }
+  }
+
+  /** 락을 얻지 못한 결제는 되돌려지고, 다시 보내면 결제된다. */
+  @Test
+  void paymentLockTimeoutIsContentionAndCanBeRetried() throws SQLException {
+    UUID runId = prepare(settings("pessimistic-lock", Map.of()));
+    Object holdId = hold(runId, "A-1", "u-1").body().get("holdId");
+    try (Connection blocker = lockSeat(runId, "A-1")) {
+      assertThat(refusal(pay(runId, holdId))).isEqualTo("409 LOCK_TIMEOUT");
+      blocker.rollback();
+    }
+
+    assertThat(count("payment", runId)).isZero();
+    assertThat(pay(runId, holdId).code()).isEqualTo(200);
   }
 
   /** 점유 풀이 고갈되면 점유는 5xx 지만 만료, 상태, health, 검증은 계속된다. */
@@ -231,7 +260,7 @@ class SeatApiTest extends TicketingServiceTestBase {
             settings(
                 "pessimistic-lock",
                 Map.of("dbPoolSize", 2, "lockWaitSeconds", 5, "holdSeconds", 1)));
-    hold(runId, "A-2", "u-0");
+    Object paidLater = hold(runId, "A-2", "u-0").body().get("holdId");
     try (Connection blocker = lockSeat(runId, "A-1")) {
       var stuck =
           List.of(
@@ -240,14 +269,17 @@ class SeatApiTest extends TicketingServiceTestBase {
       await("풀 고갈", () -> waitingForLock() == 2);
 
       long startNanos = System.nanoTime();
+      var payment = CompletableFuture.supplyAsync(() -> pay(runId, paidLater));
       var refused = hold(runId, "A-3", "u-3");
       Duration waited = Duration.ofNanos(System.nanoTime() - startNanos);
 
       assertThat(refused.code()).isEqualTo(503);
       assertThat(refused.body()).doesNotContainKey("code");
+      assertThat(payment.join().code()).isEqualTo(503);
       assertThat(waited).isBetween(Duration.ofMillis(1900), Duration.ofMillis(3000));
       assertThat(waitingForLock()).isEqualTo(2);
-      assertThat(seat(runId, "A-2")).containsEntry("status", "AVAILABLE");
+      await("만료", () -> "AVAILABLE".equals(seat(runId, "A-2").get("status")));
+      assertThat(waitingForLock()).isEqualTo(2);
       assertThat(get(runId, "status").code()).isEqualTo(200);
       assertThat(management("/actuator/health")).contains("\"UP\"");
       blocker.rollback();

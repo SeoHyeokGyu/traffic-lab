@@ -24,7 +24,10 @@ import org.springframework.stereotype.Component;
 @Component
 class RunPlanner {
 
-  /** 부하 생성기는 10초에 응답을 포기한다(HttpMeasuredClient). 커넥션 대기와 락 대기를 더한 값이 이보다 넉넉히 작아야 한다. */
+  /**
+   * 부하 생성기는 10초에 응답을 포기한다(HttpMeasuredClient). 커넥션 대기와 락 대기를 더한 값이 이보다 넉넉히 작아야 한다. 문장 하나가 락을 이어서
+   * 기다리면 1초(HoldTransaction)가 더 걸릴 수 있어 길어도 8초다.
+   */
   static final Duration REQUEST_WAIT_BUDGET = Duration.ofSeconds(7);
 
   private static final String ENTRY = "entry";
