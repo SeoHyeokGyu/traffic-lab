@@ -2,11 +2,15 @@ spring:
   application:
     name: ticketing-service
   config:
-    # optional: 을 붙이지 않는다. Config 를 못 받으면 떠서는 안 된다.
-    import: configserver:http://config-server:8888
+    # 기본값에 optional: 을 붙이지 않는다. Config 를 못 받으면 떠서는 안 된다. 테스트만 CONFIG_SERVER_IMPORT 로 바꾼다.
+    import: ${CONFIG_SERVER_IMPORT:configserver:http://config-server:8888}
   cloud:
     config:
       fail-fast: true
+  mvc:
+    problemdetails:
+      # 계약의 오류 응답은 RFC 9457 이다. 켜지 않으면 원인(detail)이 빠진 기본 오류 본문이 나간다.
+      enabled: true
   threads:
     virtual:
       enabled: true
