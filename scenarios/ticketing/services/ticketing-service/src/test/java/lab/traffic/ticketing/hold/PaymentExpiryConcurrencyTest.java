@@ -159,7 +159,7 @@ class PaymentExpiryConcurrencyTest extends TicketingServiceTestBase {
   @ValueSource(strings = {"no-lock", "pessimistic-lock"})
   void holdPaymentAndExpiryDoNotDeadlock(String strategyId, TestReporter reporter)
       throws Exception {
-    UUID runId = prepare(settings(strategyId, Map.of("seatCount", 2, "holdSeconds", 1)));
+    UUID runId = prepare(settings(strategyId, Map.of("seatCount", 10, "holdSeconds", 1)));
     long statisticsBefore = deadlocks();
     long logBefore = deadlocksInServerLog();
     AtomicBoolean stop = new AtomicBoolean();
@@ -206,7 +206,7 @@ class PaymentExpiryConcurrencyTest extends TicketingServiceTestBase {
 
   private void holdThenPay(UUID runId, String userId, Connection reopening, List<String> answers)
       throws SQLException {
-    String seatId = ThreadLocalRandom.current().nextBoolean() ? "A-1" : "A-2";
+    String seatId = "A-" + ThreadLocalRandom.current().nextInt(1, 11);
     Response held = hold(runId, seatId, userId);
     answers.add(held.code() + " " + held.body().get("code"));
     if (held.code() != 201) {
