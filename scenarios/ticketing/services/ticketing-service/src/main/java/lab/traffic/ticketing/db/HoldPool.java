@@ -2,6 +2,7 @@ package lab.traffic.ticketing.db;
 
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.SQLTransientConnectionException;
 import java.time.Duration;
@@ -41,6 +42,7 @@ public class HoldPool {
           && dataSource.getHikariPoolMXBean().getTotalConnections() == target) {
         return;
       }
+      probe(target - dataSource.getHikariPoolMXBean().getTotalConnections());
       setLimit(target);
       long deadline = System.nanoTime() + FILL_LIMIT.toNanos();
       while (opened.size() < target) {
@@ -50,10 +52,26 @@ public class HoldPool {
       // 큰 상한을 남기면 받아 둔 커넥션을 쥔 채 계속 더 열려고 해서, 같은 DB 를 쓰는 다른 서비스가 연결하지 못한다.
       setLimit(properties.defaultSize());
       throw new IllegalStateException(
-          "DB 커넥션 풀을 %d개로 맞추지 못했다(%d개까지 연결): %s".formatted(target, opened.size(), rootMessage(e)),
-          e);
+          "DB 커넥션 풀을 %d개로 맞추지 못했다: %s".formatted(target, rootMessage(e)), e);
     } finally {
       opened.forEach(HoldPool::giveBack);
+    }
+  }
+
+  /**
+   * 더 필요한 만큼 DB 가 받아 주는지 풀 밖에서 먼저 열어 본다. 풀이 열다가 실패하면 HikariCP 가 재시도 간격을 초 단위로 늘리고, 그 간격이 남아 다음 실험의
+   * 준비까지 실패한다. 여기서 실패하면 풀은 커지지 않는다.
+   */
+  private void probe(int extra) throws SQLException {
+    List<Connection> probes = new ArrayList<>();
+    try {
+      while (probes.size() < extra) {
+        probes.add(
+            DriverManager.getConnection(
+                dataSource.getJdbcUrl(), dataSource.getUsername(), dataSource.getPassword()));
+      }
+    } finally {
+      probes.forEach(HoldPool::giveBack);
     }
   }
 
@@ -82,7 +100,7 @@ public class HoldPool {
     try {
       connection.close();
     } catch (SQLException e) {
-      throw new IllegalStateException("커넥션을 풀에 돌려주지 못했다", e);
+      throw new IllegalStateException("커넥션을 닫지 못했다", e);
     }
   }
 

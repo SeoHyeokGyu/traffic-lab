@@ -13,6 +13,7 @@ import lab.traffic.contract.model.TaskState;
 import lab.traffic.ticketing.TicketingServiceTestBase;
 import lab.traffic.ticketing.db.HoldPool;
 import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.RepetitionInfo;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -223,13 +224,13 @@ class RunLifecycleTest extends TicketingServiceTestBase {
   }
 
   /** 연결 실패 직후에는 HikariCP 의 재시도 간격이 커넥션 대기 시간보다 길 수 있다. */
-  @Test
-  void poolCanBeResizedAgainRightAfterAFailure() {
+  @RepeatedTest(20)
+  void poolCanBeResizedAgainRightAfterAFailure(RepetitionInfo repetition) {
     assertThatThrownBy(() -> holdPool.resize(100)).isInstanceOf(IllegalStateException.class);
-    sleep(1000);
+    sleep(repetition.getCurrentRepetition() * 50L);
 
     holdPool.resize(12);
-    assertThat(connections()).isEqualTo(12 + CONTROL_POOL);
+    await("연결 수", () -> connections() == 12 + CONTROL_POOL);
     holdPool.resize(null);
   }
 
