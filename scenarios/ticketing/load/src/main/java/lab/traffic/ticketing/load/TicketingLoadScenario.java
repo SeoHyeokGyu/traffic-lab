@@ -29,7 +29,9 @@ import lab.traffic.loadrunner.api.ScenarioRunContext;
  */
 public final class TicketingLoadScenario implements LoadScenario {
 
-  private static final long STOP_CHECK_MILLIS = 50;
+  /** load-runner 는 중단할 때 스레드를 인터럽트하므로 대개는 이 간격을 기다리지 않는다. */
+  private static final long STOP_CHECK_MILLIS = 250;
+
   private static final Pattern CODE = Pattern.compile("\"code\"\\s*:\\s*\"([A-Z_]+)\"");
   private static final Pattern HOLD_ID = Pattern.compile("\"holdId\"\\s*:\\s*\"([0-9a-f-]+)\"");
 

@@ -147,7 +147,7 @@ class TicketingLoadScenarioTest {
   void stopDuringThePaymentDelayEndsTheUserWithoutPaying() throws InterruptedException {
     run.settings.putAll(Map.of("paymentDelayMinMillis", 60_000, "paymentDelayMaxMillis", 60_000));
     Thread user = startUser(run);
-    awaitHold(run);
+    awaitDelay(user);
 
     run.stopRequested = true;
 
@@ -159,7 +159,7 @@ class TicketingLoadScenarioTest {
   void interruptDuringThePaymentDelayEndsTheUser() throws InterruptedException {
     run.settings.putAll(Map.of("paymentDelayMinMillis", 60_000, "paymentDelayMaxMillis", 60_000));
     Thread user = startUser(run);
-    awaitHold(run);
+    awaitDelay(user);
 
     user.interrupt();
 
@@ -179,6 +179,19 @@ class TicketingLoadScenarioTest {
     assertThatThrownBy(() -> scenario.executeVirtualUser(run, 1))
         .isInstanceOf(InterruptedException.class);
     assertThat(run.lastMetric("holdSuccessRate")).isNull();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"409, HOLD_EXPIRED", "503, ", "409, RUN_NOT_ACTIVE"})
+  void paymentsThatDidNotSucceedAreLeftOutOfP99(int status, String code)
+      throws InterruptedException {
+    run.paymentResponse =
+        FakeRun.response(status, code == null ? "" : "{\"code\":\"" + code + "\"}");
+
+    scenario.executeVirtualUser(run, 1);
+
+    assertThat(run.payments()).hasSize(1);
+    assertThat(run.lastMetric("paymentP99")).isNull();
   }
 
   @Test
@@ -216,6 +229,10 @@ class TicketingLoadScenarioTest {
     }
 
     assertThat(LoadPlan.from(Map.of())).isEqualTo(LoadPlan.from(defaults));
+    // 값이 null 인 설정은 대상 서비스와 같이 비운 것으로 본다.
+    Map<String, Object> nulls = new HashMap<>();
+    defaults.keySet().forEach(id -> nulls.put(id, null));
+    assertThat(LoadPlan.from(nulls)).isEqualTo(LoadPlan.from(defaults));
     assertThat(defaults)
         .containsKeys(
             "seatCount",
@@ -238,9 +255,11 @@ class TicketingLoadScenarioTest {
     }
   }
 
-  private static void awaitHold(FakeRun context) throws InterruptedException {
-    while (context.requests.isEmpty()) {
+  /** 요청은 가짜라 바로 끝난다. 시간을 정해 기다리는 곳은 결제 전 대기뿐이다. */
+  private void awaitDelay(Thread user) throws InterruptedException {
+    while (user.getState() != Thread.State.TIMED_WAITING) {
       Thread.sleep(5);
     }
+    assertThat(run.holds()).hasSize(1);
   }
 }

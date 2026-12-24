@@ -14,7 +14,7 @@ record LoadPlan(
   static LoadPlan from(Map<String, Object> settings) {
     return new LoadPlan(
         intSetting(settings, "seatCount", 500),
-        "front-heavy".equals(settings.getOrDefault("seatDistribution", "front-heavy")),
+        !"uniform".equals(settings.get("seatDistribution")),
         intSetting(settings, "paymentDelayMinMillis", 1000),
         intSetting(settings, "paymentDelayMaxMillis", 3000),
         intSetting(settings, "reselectLimit", 3),

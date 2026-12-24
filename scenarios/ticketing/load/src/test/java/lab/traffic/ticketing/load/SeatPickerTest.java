@@ -9,6 +9,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SeatPickerTest {
 
@@ -53,6 +54,17 @@ class SeatPickerTest {
   @Test
   void uniformPicksEverySeatAlike() {
     assertThat(frontShare(500, false)).isBetween(0.18, 0.22);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {26, 30, 41, 42, 50, 100, 500})
+  void aFrontSeatIsNeverLessLikelyThanABackSeat(int seatCount) {
+    double front = SeatPicker.frontSeats(seatCount);
+    double share = frontShare(seatCount, true);
+
+    // 오차 2% 안에서 비교한다.
+    assertThat((share + 0.02) / front)
+        .isGreaterThanOrEqualTo((1 - share - 0.02) / (seatCount - front));
   }
 
   private static double frontShare(int seatCount, boolean frontHeavy) {

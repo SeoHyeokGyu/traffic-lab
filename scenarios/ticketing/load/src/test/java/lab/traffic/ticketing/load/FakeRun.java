@@ -27,8 +27,8 @@ final class FakeRun implements ScenarioRunContext {
           Map.of("paymentDelayMinMillis", 0, "paymentDelayMaxMillis", 0, "unpaidRatio", 0));
   volatile boolean stopRequested;
 
-  /** 점유 요청에 줄 응답. 결제에는 늘 200 을 준다. */
   Function<LoadRequest, LoadResponse> onHold = request -> held();
+  volatile LoadResponse paymentResponse = response(200, "{}");
 
   private final Map<String, Double> metrics = new ConcurrentHashMap<>();
 
@@ -61,7 +61,7 @@ final class FakeRun implements ScenarioRunContext {
     return (request, classifier) -> {
       requests.add(request);
       LoadResponse response =
-          request.path().endsWith("/hold") ? onHold.apply(request) : response(200, "{}");
+          request.path().endsWith("/hold") ? onHold.apply(request) : paymentResponse;
       outcomes.add(classifier.classify(response));
       return response;
     };

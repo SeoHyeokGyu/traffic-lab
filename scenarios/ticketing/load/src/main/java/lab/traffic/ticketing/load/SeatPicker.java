@@ -28,7 +28,7 @@ final class SeatPicker {
   SeatPicker(int seatCount, boolean frontHeavy, RandomGenerator random) {
     this.seatCount = seatCount;
     this.frontSeats = frontSeats(seatCount);
-    this.frontHeavy = frontHeavy;
+    this.frontHeavy = frontHeavy && isFrontDenser(frontSeats, seatCount);
     this.random = random;
   }
 
@@ -37,6 +37,14 @@ final class SeatPicker {
     int rows = Math.ceilDiv(seatCount, SEATS_PER_ROW);
     int frontRows = Math.max(1, (int) Math.round(rows * FRONT_ROWS));
     return Math.min(frontRows * SEATS_PER_ROW, seatCount);
+  }
+
+  /**
+   * 앞 구역 좌석 하나가 뒤 구역 좌석 하나보다 더 자주 뽑히는지. 26 ~ 41석은 앞 한 열을 빼면 뒤에 몇 석만 남아, 40% 를 그대로 주면 오히려 뒤로 몰린다.
+   * 그때는 고르게 고른다.
+   */
+  private static boolean isFrontDenser(int frontSeats, int seatCount) {
+    return FRONT_PROBABILITY * (seatCount - frontSeats) > (1 - FRONT_PROBABILITY) * frontSeats;
   }
 
   String next() {
@@ -51,7 +59,7 @@ final class SeatPicker {
   }
 
   private int draw() {
-    if (!frontHeavy || frontSeats == seatCount) {
+    if (!frontHeavy) {
       return random.nextInt(seatCount);
     }
     return random.nextDouble() < FRONT_PROBABILITY
