@@ -2,6 +2,7 @@ package lab.traffic.ticketing.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -179,6 +180,57 @@ class RunLifecycleTest extends TicketingServiceTestBase {
 
     assertThat(count("seat", failed)).isZero();
     assertThat(count("seat", next)).isEqualTo(30);
+  }
+
+  /** 기억하는 정리 기록(최근 16개)에서 밀려나도 현재 실험의 정리 실패는 잊지 않는다. */
+  @Test
+  void failedResetOfTheCurrentRunSurvivesManyOtherResets() throws SQLException {
+    UUID failed = failResetThenResetManyOthers();
+
+    // 다음 실험이 자리를 받기 전에 본다. 받은 뒤에는 현재 실험이 아니라서 기록이 없으면 모르는 실험으로 답한다.
+    Response status = get(failed, "reset");
+    Response latePrepare = post(failed, "prepare", settings("no-lock", Map.of()));
+    UUID next = UUID.randomUUID();
+    Response nextPrepare = startPrepare(next, settings("no-lock", Map.of()));
+
+    assertSoftly(
+        softly -> {
+          softly.assertThat(status.body()).containsEntry("state", "FAILED");
+          softly.assertThat(latePrepare.code()).isEqualTo(409);
+          softly.assertThat(nextPrepare.code()).isEqualTo(202);
+        });
+    assertThat(awaitTask(next, "prepare")).containsEntry("state", "SUCCEEDED");
+    assertThat(count("seat", failed)).isZero();
+  }
+
+  /** 위 테스트와 나눈다. 여기서 reset 이 새로 시작되면 밀려난 기록이 다시 생겨 다음 prepare 가 막히는 증상을 가린다. */
+  @Test
+  void repeatedResetOfTheCurrentRunDoesNotStartAgainAfterManyOtherResets() throws SQLException {
+    UUID failed = failResetThenResetManyOthers();
+    Object startedAt = get(failed, "reset").body().get("startedAt");
+
+    Response again = post(failed, "reset", null);
+
+    assertThat(again.code()).isEqualTo(202);
+    assertThat(startedAt).isNotNull();
+    assertThat(again.body()).containsEntry("state", "FAILED").containsEntry("startedAt", startedAt);
+    assertThat(count("seat", failed)).isEqualTo(30);
+    prepare(settings("no-lock", Map.of()));
+  }
+
+  private UUID failResetThenResetManyOthers() throws SQLException {
+    UUID failed = prepare(settings("no-lock", Map.of()));
+    try (Connection blocker = openConnection()) {
+      blocker.setAutoCommit(false);
+      blocker.createStatement().execute("SELECT 1 FROM seat FOR UPDATE");
+      post(failed, "reset", null);
+      assertThat(awaitTask(failed, "reset")).containsEntry("state", "FAILED");
+      blocker.rollback();
+    }
+    for (int i = 0; i < 17; i++) {
+      reset(UUID.randomUUID());
+    }
+    return failed;
   }
 
   /** 준비의 어느 지점에 reset 이 닿든 좌석이 남지 않는다. */

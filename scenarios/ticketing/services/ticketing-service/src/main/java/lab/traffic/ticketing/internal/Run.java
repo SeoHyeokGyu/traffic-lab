@@ -28,6 +28,9 @@ public final class Run {
   private volatile AsyncTask verify;
   private volatile VerifyResult verifyResult;
 
+  /** 쓰는 것은 {@link RunLifecycle} 의 락 안에서만 한다. */
+  private volatile AsyncTask reset;
+
   private final AtomicInteger inFlight = new AtomicInteger();
   private volatile boolean closed;
   private volatile boolean soldOut;
@@ -146,6 +149,15 @@ public final class Run {
 
   VerifyResult verifyResult() {
     return verifyResult;
+  }
+
+  /** 정리를 시작하지 않았으면 null. */
+  AsyncTask reset() {
+    return reset;
+  }
+
+  void startReset(Runnable body) {
+    reset = AsyncTask.start("reset", id, body);
   }
 
   /** 모든 좌석이 확정됐는지. 최대 1초 늦게 안다. 한 번 매진이면 계속 매진이다. */

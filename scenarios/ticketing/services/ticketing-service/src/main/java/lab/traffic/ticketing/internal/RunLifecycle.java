@@ -41,7 +41,10 @@ public class RunLifecycle {
   /** 바꾸는 것은 이 객체의 락 안에서만 한다. 부하 경로({@link #enter})는 락 없이 읽는다. */
   private volatile Run current;
 
-  /** 최근에 정리한 실험. 늦게 도착한 prepare 가 끝난 실험을 되살려 자리를 계속 차지하는 것도 이것으로 막는다. */
+  /**
+   * 최근에 정리한 실험. 늦게 도착한 prepare 가 끝난 실험을 되살려 자리를 계속 차지하는 것도 이것으로 막는다. 오래된 기록은 밀려나므로 현재 실험의 정리는
+   * {@link Run#reset()} 으로 본다({@link #resetOf}).
+   */
   private final Map<UUID, AsyncTask> resets =
       new LinkedHashMap<>() {
         @Override
@@ -55,7 +58,7 @@ public class RunLifecycle {
   }
 
   synchronized TaskStatus startPrepare(UUID runId, RunSettings settings) {
-    if (resets.containsKey(runId)) {
+    if (resetOf(runId) != null) {
       throw Problems.conflict("이미 정리한 실험이다: " + runId);
     }
     if (current != null && current.id().equals(runId)) {
@@ -73,8 +76,13 @@ public class RunLifecycle {
 
   /** 준비나 정리에 실패한 실험은 자리를 내준다. 남은 데이터는 다음 prepare 가 지운다(계약 문서 §2). */
   private boolean isAbandoned(Run run) {
-    AsyncTask reset = resets.get(run.id());
+    AsyncTask reset = run.reset();
     return reset == null ? run.prepare().is(TaskState.FAILED) : reset.is(TaskState.FAILED);
+  }
+
+  /** 이 실험의 정리 작업. 시작하지 않았거나, 현재 실험이 아니고 기록이 밀려났으면 null. */
+  private AsyncTask resetOf(UUID runId) {
+    return current != null && current.id().equals(runId) ? current.reset() : resets.get(runId);
   }
 
   private void prepare(Run run) {
@@ -134,26 +142,20 @@ public class RunLifecycle {
 
   /** 준비한 적이 없거나(prepare 가 거절됨) 서비스가 다시 떠서 모르는 실험이어도 남은 행을 지운다. */
   synchronized TaskStatus startReset(UUID runId) {
-    AsyncTask existing = resets.get(runId);
+    AsyncTask existing = resetOf(runId);
     if (existing != null) {
       return existing.status();
     }
     Run run = current != null && current.id().equals(runId) ? current : null;
-    if (run != null) {
+    AsyncTask reset;
+    if (run == null) {
+      reset = AsyncTask.start("reset", runId, () -> seatStore.delete(runId));
+    } else {
       // 202 로 답한 순간부터 이 실험은 요청도 검증도 받지 않는다.
       run.cancel();
+      run.startReset(() -> reset(run));
+      reset = run.reset();
     }
-    AsyncTask reset =
-        AsyncTask.start(
-            "reset",
-            runId,
-            () -> {
-              if (run == null) {
-                seatStore.delete(runId);
-              } else {
-                reset(run);
-              }
-            });
     resets.put(runId, reset);
     return reset.status();
   }
@@ -186,7 +188,7 @@ public class RunLifecycle {
   }
 
   synchronized TaskStatus resetStatus(UUID runId) {
-    AsyncTask reset = resets.get(runId);
+    AsyncTask reset = resetOf(runId);
     // 모르는 실험은 지울 것이 없다고 본다. experiment-service 는 404 를 일시 오류로 보고 제한 시간까지 다시 묻는다.
     return reset == null
         ? new TaskStatus(runId, TaskState.SUCCEEDED).progress(1.0)

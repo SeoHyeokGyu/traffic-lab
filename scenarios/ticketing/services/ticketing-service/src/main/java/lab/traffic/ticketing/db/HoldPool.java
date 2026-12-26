@@ -21,6 +21,12 @@ public class HoldPool {
   /** HikariCP 는 연결에 실패하면 간격을 늘려 가며 다시 시도한다. 그 간격이 커넥션 대기 시간보다 길 수 있어 한 번 실패했다고 그만두지 않는다. */
   private static final Duration FILL_LIMIT = Duration.ofSeconds(6);
 
+  /** try-with-resources 로 돌려준다. finally 와 달리 닫다가 난 예외가 원래 예외를 가리지 않고 suppressed 로 붙는다. */
+  private interface Borrowed extends AutoCloseable {
+    @Override
+    void close();
+  }
+
   private final HikariDataSource dataSource;
   private final HoldPoolProperties properties;
   private final JdbcClient jdbc;
@@ -50,6 +56,12 @@ public class HoldPool {
   public void resize(Integer size) {
     int target = size == null ? properties.defaultSize() : size;
     List<Connection> opened = new ArrayList<>(target);
+    try (Borrowed borrowed = () -> closeAll(opened)) {
+      fill(target, opened);
+    }
+  }
+
+  private void fill(int target, List<Connection> opened) {
     try {
       // HikariDataSource 는 첫 커넥션을 빌릴 때 풀을 만든다. 그 전에는 MXBean 이 없다.
       dataSource.getConnection().close();
@@ -68,8 +80,6 @@ public class HoldPool {
       setLimit(properties.defaultSize());
       throw new IllegalStateException(
           "DB 커넥션 풀을 %d개로 맞추지 못했다: %s".formatted(target, rootMessage(e)), e);
-    } finally {
-      opened.forEach(HoldPool::giveBack);
     }
   }
 
@@ -79,14 +89,12 @@ public class HoldPool {
    */
   private void probe(int extra) throws SQLException {
     List<Connection> probes = new ArrayList<>();
-    try {
+    try (Borrowed borrowed = () -> closeAll(probes)) {
       while (probes.size() < extra) {
         probes.add(
             DriverManager.getConnection(
                 dataSource.getJdbcUrl(), dataSource.getUsername(), dataSource.getPassword()));
       }
-    } finally {
-      probes.forEach(HoldPool::giveBack);
     }
   }
 
@@ -111,11 +119,22 @@ public class HoldPool {
     }
   }
 
-  private static void giveBack(Connection connection) {
-    try {
-      connection.close();
-    } catch (SQLException e) {
-      throw new IllegalStateException("커넥션을 닫지 못했다", e);
+  /** 하나를 닫다가 실패해도 나머지를 모두 닫는다. 그러고 나서 첫 실패를 던지고 나머지 실패는 suppressed 로 붙인다. */
+  static void closeAll(List<Connection> connections) {
+    IllegalStateException failure = null;
+    for (Connection connection : connections) {
+      try {
+        connection.close();
+      } catch (SQLException | RuntimeException e) {
+        if (failure == null) {
+          failure = new IllegalStateException("커넥션을 닫지 못했다", e);
+        } else {
+          failure.addSuppressed(e);
+        }
+      }
+    }
+    if (failure != null) {
+      throw failure;
     }
   }
 
