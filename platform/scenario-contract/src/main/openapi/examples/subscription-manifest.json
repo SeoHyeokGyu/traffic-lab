@@ -312,6 +312,18 @@
     {
       "id": "allocationSumMatches",
       "description": "배정 수량의 합 = min(공모 수량, 청약 수량의 합)"
+    },
+    {
+      "id": "allocatedNotExceedRequested",
+      "description": "사람마다 배정 수량 ≤ 청약 수량"
+    },
+    {
+      "id": "refundAndAllocatedEqualsDeposit",
+      "description": "사람마다 환불액 + 배정 금액 = 예치한 증거금"
+    },
+    {
+      "id": "noUnallocatedSubscriptions",
+      "description": "배정을 받지 못했거나 환불액이 계산되지 않은 청약 = 0"
     }
   ],
   "postprocess": {

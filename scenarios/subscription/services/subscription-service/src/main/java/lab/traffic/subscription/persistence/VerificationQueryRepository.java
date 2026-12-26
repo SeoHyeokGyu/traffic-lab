@@ -91,4 +91,99 @@ public class VerificationQueryRepository {
         .query(Long.class)
         .single();
   }
+
+  public long countAllocatedExceedingRequested(UUID runId) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT COUNT(*)
+            FROM subscription_allocation
+            WHERE run_id = :runId AND allocated_shares > requested_quantity
+            """)
+        .param("runId", runId)
+        .query(Long.class)
+        .single();
+  }
+
+  public List<String> findAllocatedExceedingRequestedSamples(UUID runId, int limit) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT CONCAT(user_id, ' (allocated=', allocated_shares, ', requested=', requested_quantity, ')')
+            FROM subscription_allocation
+            WHERE run_id = :runId AND allocated_shares > requested_quantity
+            ORDER BY user_id
+            LIMIT :limit
+            """)
+        .param("runId", runId)
+        .param("limit", limit)
+        .query(String.class)
+        .list();
+  }
+
+  public long countRefundDepositMismatches(UUID runId, long sharePrice) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT COUNT(*)
+            FROM subscription_allocation
+            WHERE run_id = :runId AND (refund_amount + allocated_shares * :sharePrice) <> deposit_amount
+            """)
+        .param("runId", runId)
+        .param("sharePrice", sharePrice)
+        .query(Long.class)
+        .single();
+  }
+
+  public List<String> findRefundDepositMismatchSamples(UUID runId, long sharePrice, int limit) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT CONCAT(user_id, ' (refund=', refund_amount, ', allocatedAmount=', allocated_shares * :sharePrice, ', deposit=', deposit_amount, ')')
+            FROM subscription_allocation
+            WHERE run_id = :runId AND (refund_amount + allocated_shares * :sharePrice) <> deposit_amount
+            ORDER BY user_id
+            LIMIT :limit
+            """)
+        .param("runId", runId)
+        .param("sharePrice", sharePrice)
+        .param("limit", limit)
+        .query(String.class)
+        .list();
+  }
+
+  public long countUnallocatedSubscriptions(UUID runId) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT COUNT(*)
+            FROM subscription_order o
+            LEFT JOIN subscription_allocation a
+              ON a.subscription_id = o.subscription_id AND a.run_id = o.run_id
+            WHERE o.run_id = :runId
+              AND (a.subscription_id IS NULL OR a.allocated_shares < 0 OR a.refund_amount < 0)
+            """)
+        .param("runId", runId)
+        .query(Long.class)
+        .single();
+  }
+
+  public List<String> findUnallocatedSubscriptionSamples(UUID runId, int limit) {
+    return jdbcClient
+        .sql(
+            """
+            SELECT o.user_id
+            FROM subscription_order o
+            LEFT JOIN subscription_allocation a
+              ON a.subscription_id = o.subscription_id AND a.run_id = o.run_id
+            WHERE o.run_id = :runId
+              AND (a.subscription_id IS NULL OR a.allocated_shares < 0 OR a.refund_amount < 0)
+            ORDER BY o.user_id
+            LIMIT :limit
+            """)
+        .param("runId", runId)
+        .param("limit", limit)
+        .query(String.class)
+        .list();
+  }
 }
