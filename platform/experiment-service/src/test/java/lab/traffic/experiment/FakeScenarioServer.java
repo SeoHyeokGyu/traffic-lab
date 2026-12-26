@@ -39,6 +39,9 @@ final class FakeScenarioServer implements AutoCloseable {
   private final List<String> resetRunIds = new CopyOnWriteArrayList<>();
   private final AtomicReference<String> occupiedBy = new AtomicReference<>();
   private volatile boolean rejectPrepareUntilReset;
+  private volatile int validateStatus = 200;
+  private volatile String lastValidateRequest;
+  private volatile String validateBody = "{\"valid\":true,\"errors\":[]}";
   private volatile Consumer<String> onRequest = r -> {};
 
   FakeScenarioServer(String manifestPath) throws IOException {
@@ -52,6 +55,17 @@ final class FakeScenarioServer implements AutoCloseable {
           } else {
             respond(exchange, 200, manifestJson);
           }
+        });
+    server.createContext(
+        "/internal/scenario/validate",
+        exchange -> {
+          record(exchange);
+          lastValidateRequest =
+              new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+          applyDelay(exchange.getRequestURI().getPath());
+          // 검사를 기다리는 동안 생긴 일을 흉내 낼 수 있게 응답하기 전에 부른다.
+          onRequest.accept("POST validate");
+          respond(exchange, validateStatus, validateBody);
         });
     server.createContext("/internal/scenario/runs/", this::handleScenario);
     server.createContext(
@@ -87,6 +101,17 @@ final class FakeScenarioServer implements AutoCloseable {
 
   FakeScenarioServer faultPutStatus(int status) {
     faultPutStatus.set(status);
+    return this;
+  }
+
+  String lastValidateRequest() {
+    return lastValidateRequest;
+  }
+
+  /** POST validate 의 응답. 정하지 않으면 200, valid=true 다. */
+  FakeScenarioServer validateResponse(int status, String body) {
+    validateStatus = status;
+    validateBody = body;
     return this;
   }
 

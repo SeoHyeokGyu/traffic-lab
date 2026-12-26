@@ -1,5 +1,7 @@
 package lab.traffic.experiment;
 
+import static lab.traffic.experiment.Problems.problem;
+
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -27,9 +29,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
 import org.springframework.stereotype.Component;
-import org.springframework.web.ErrorResponseException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
@@ -43,6 +43,7 @@ public class ExperimentOrchestrator {
   private final RunStore store;
   private final RunTracker tracker;
   private final RunExecutor executor;
+  private final RunRequestValidator validator;
   private final LoadRunnerClient loadRunner;
   private final ExperimentProperties properties;
   private final List<RunDetail> abandoned;
@@ -66,13 +67,10 @@ public class ExperimentOrchestrator {
     this.tracker = new RunTracker(sseHub, store);
     this.properties = properties;
     this.loadRunner = new LoadRunnerClient(experimentRestClient, properties.loadRunnerUrl());
+    ScenarioClient scenarioClient = new ScenarioClient(experimentRestClient);
     this.executor =
-        new RunExecutor(
-            tracker,
-            scenarioRegistry,
-            new ScenarioClient(experimentRestClient),
-            loadRunner,
-            properties);
+        new RunExecutor(tracker, scenarioRegistry, scenarioClient, loadRunner, properties);
+    this.validator = new RunRequestValidator(scenarioRegistry, scenarioClient);
     this.abandoned = restorePersistedRuns();
   }
 
@@ -102,19 +100,21 @@ public class ExperimentOrchestrator {
   }
 
   public RunBatch createRuns(CreateRunsRequest request) {
-    if (Boolean.TRUE.equals(killSwitch.get().getEngaged())) {
-      throw problem(HttpStatus.CONFLICT, "킬 스위치가 켜져 있어 새 실험을 등록할 수 없습니다.");
-    }
+    rejectIfKillSwitchEngaged();
     ScenarioDetail scenario =
-        scenarioRegistry
-            .getScenario(request.getScenarioId())
+        Optional.ofNullable(request.getScenarioId())
+            .flatMap(scenarioRegistry::getScenario)
             .orElseThrow(
                 () ->
                     problem(
                         HttpStatus.BAD_REQUEST, "실행 가능한 시나리오가 아닙니다: " + request.getScenarioId()));
 
+    validator.validate(request, scenario.getManifest());
+    // 대상 서비스의 validate 를 기다리는 동안(최대 HTTP 제한 시간) 켜졌을 수 있다.
+    rejectIfKillSwitchEngaged();
+
     UUID batchId = UUID.randomUUID();
-    int repeat = Math.max(1, request.getRepeat() == null ? 1 : request.getRepeat());
+    int repeat = request.getRepeat() == null ? 1 : request.getRepeat();
     List<RunSummary> summaries = new ArrayList<>(repeat);
 
     for (int i = 0; i < repeat; i++) {
@@ -138,6 +138,12 @@ public class ExperimentOrchestrator {
       summaries.add(toSummary(detail));
     }
     return new RunBatch(batchId, summaries);
+  }
+
+  private void rejectIfKillSwitchEngaged() {
+    if (Boolean.TRUE.equals(killSwitch.get().getEngaged())) {
+      throw problem(HttpStatus.CONFLICT, "킬 스위치가 켜져 있어 새 실험을 등록할 수 없습니다.");
+    }
   }
 
   public RunPage listRuns(int page, int size) {
@@ -355,10 +361,5 @@ public class ExperimentOrchestrator {
         .startedAt(d.getStartedAt())
         .finishedAt(d.getFinishedAt())
         .summary(d.getSummary());
-  }
-
-  private static ErrorResponseException problem(HttpStatus status, String detail) {
-    return new ErrorResponseException(
-        status, ProblemDetail.forStatusAndDetail(status, detail), null);
   }
 }
