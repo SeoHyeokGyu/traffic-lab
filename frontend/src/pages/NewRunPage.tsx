@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router';
 import { apiClient } from '../api/client';
 import type { CreateRunsRequest, ScenarioDetail, ScenarioSummary } from '../api/contract';
 import { type FaultCondition, FaultConditionsEditor } from '../components/FaultConditionsEditor';
+import { SubmitErrorBox } from '../components/SubmitErrorBox';
 
 /** 공통 설정 허용 범위 (기능 명세 §4.1, 기준 측정 전 보수적 상한 적용) */
 const COMMON_LIMITS = {
@@ -31,6 +32,7 @@ export function NewRunPage() {
   const [detail, setDetail] = useState<ScenarioDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<unknown>(null);
 
   // 전략 선택
   const [axisId, setAxisId] = useState('');
@@ -80,6 +82,7 @@ export function NewRunPage() {
         }
         setScenarioSettings(defaults);
         setFaults([]);
+        setSubmitError(null);
       }
       setLoading(false);
     }
@@ -315,6 +318,7 @@ export function NewRunPage() {
     if (!detail || errors.length > 0 || submitting) return;
 
     setSubmitting(true);
+    setSubmitError(null);
     try {
       const payload: CreateRunsRequest = {
         scenarioId: detail.manifest.scenarioId,
@@ -344,6 +348,8 @@ export function NewRunPage() {
       if (firstRunId) {
         navigate(`/runs/${firstRunId}/monitor`);
       }
+    } catch (err) {
+      setSubmitError(err);
     } finally {
       setSubmitting(false);
     }
@@ -778,6 +784,8 @@ export function NewRunPage() {
                     ))}
                   </ul>
                 </div>
+              ) : submitError !== null ? (
+                <SubmitErrorBox error={submitError} />
               ) : (
                 <div className="flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
                   <CheckCircle2 className="h-4 w-4" />
