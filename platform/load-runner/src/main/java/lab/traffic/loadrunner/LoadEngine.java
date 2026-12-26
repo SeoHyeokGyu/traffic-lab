@@ -52,6 +52,7 @@ public class LoadEngine {
             : experimentServiceUrl;
   }
 
+  /** 등록된 시나리오를 찾아 가상 스레드 기반 부하 실행을 비동기로 시작한다. 동일 {@code runId} 가 이미 실행 중이면 중복 실행을 무시한다. */
   public void start(StartLoadRequest request) {
     LoadScenario scenario =
         scenarioRegistry
@@ -121,6 +122,7 @@ public class LoadEngine {
     run.runnerThread().set(runnerThread);
   }
 
+  /** 실행 중인 부하에 중단 플래그를 세우고 러너 스레드를 인터럽트한다. */
   public void stop(UUID runId) {
     ActiveRun run = activeRuns.get(runId);
     if (run != null) {
@@ -128,11 +130,13 @@ public class LoadEngine {
     }
   }
 
+  /** 해당 {@code runId} 가 아직 종료되지 않고 실행 중인지 반환한다. */
   public boolean isRunning(UUID runId) {
     ActiveRun run = activeRuns.get(runId);
     return run != null && !run.finished().get();
   }
 
+  /** 1초 지표 리포터 스레드와 부하 루프를 함께 실행하고, 종료 시 잔여 버킷·완료 콜백을 전송한다. */
   private void executeRun(
       StartLoadRequest request,
       LoadScenario scenario,
@@ -144,6 +148,7 @@ public class LoadEngine {
     AtomicInteger lastReportedSecond = new AtomicInteger(0);
     AtomicLong userSequence = new AtomicLong();
 
+    // 1초 간격으로 버킷을 스냅샷해 experiment-service 로 실시간 지표를 전송하는 리포터 스레드
     Thread reporterThread =
         Thread.ofVirtual()
             .name("metrics-reporter-" + request.runId())
@@ -189,6 +194,7 @@ public class LoadEngine {
           Thread.currentThread().interrupt();
         }
       }
+      // 마지막 1초 미만 구간에 남아 있는 잔여 요청 지표(tail)도 누락 없이 보고한다.
       SecondBucket.BucketSnapshot tail = bucket.snapshotAndReset();
       if (tail.success() + tail.rejected() + tail.contention() + tail.failure() > 0) {
         postSecondMetrics(
@@ -200,6 +206,7 @@ public class LoadEngine {
     }
   }
 
+  /** 열린 모델(FIXED_RATE): 초당 목표 도착 수에 맞춰 일정 간격으로 가상 사용자를 투입한다. */
   private void runFixedRate(
       StartLoadRequest request,
       LoadScenario scenario,
@@ -217,6 +224,7 @@ public class LoadEngine {
         long intervalNanos = 1_000_000_000L / Math.max(1, currentRps);
         long secondStartNanos = System.nanoTime();
 
+        // 1초 내 각 요청의 예정 시작 시각(scheduledNanos)을 ScopedValue 로 전달해 coordinated omission 을 방지한다.
         for (int i = 0; i < currentRps && !run.stopRequested().get(); i++) {
           long seq = userSequence.incrementAndGet();
           long scheduledNanos = secondStartNanos + i * intervalNanos;
@@ -258,6 +266,7 @@ public class LoadEngine {
     }
   }
 
+  /** 닫힌 모델(FIXED_USERS): 지정된 수의 가상 사용자가 종료 시각까지 반복 호출한다. */
   private void runFixedUsers(
       StartLoadRequest request,
       LoadScenario scenario,
@@ -290,6 +299,7 @@ public class LoadEngine {
     }
   }
 
+  /** 부하 모양(DEADLINE_SURGE vs RAMP_HOLD)과 경과 초에 따른 초당 목표 RPS 를 계산한다. */
   private static int computeRpsForSecond(StartLoadRequest request, int second, int targetRps) {
     if ("DEADLINE_SURGE".equalsIgnoreCase(request.shape())) {
       long deadlineSeconds = longSetting(request.settings(), "deadlineSeconds", 60L);
@@ -309,10 +319,12 @@ public class LoadEngine {
     return targetRps;
   }
 
+  /** RAMP 이후 유지 구간의 Phase 이름(SURGE 또는 HOLD)을 반환한다. */
   private static String resolveHoldPhase(StartLoadRequest request) {
     return "DEADLINE_SURGE".equalsIgnoreCase(request.shape()) ? "SURGE" : "HOLD";
   }
 
+  /** 시나리오 설정 맵에서 정수 값을 읽으며, 없거나 숫자가 아니면 기본값을 사용한다. */
   private static long longSetting(Map<String, Object> settings, String key, long defaultValue) {
     if (settings == null) {
       return defaultValue;
@@ -324,6 +336,7 @@ public class LoadEngine {
     return defaultValue;
   }
 
+  /** 1초 버킷 스냅샷을 계약 MetricSample JSON 형식으로 변환해 experiment-service 에 전송한다. */
   private void postSecondMetrics(
       UUID runId, int second, String phase, SecondBucket.BucketSnapshot snapshot) {
     long total =
@@ -359,10 +372,12 @@ public class LoadEngine {
     postJson("/internal/load-runner/runs/" + runId + "/metrics", payload);
   }
 
+  /** 부하 실행 종료(정상 완료 또는 중단)를 experiment-service 콜백으로 알린다. */
   private void postComplete(UUID runId, boolean stopped) {
     postJson("/internal/load-runner/runs/" + runId + "/complete", Map.of("stopped", stopped));
   }
 
+  /** experiment-service 내부 콜백 API 로 JSON POST 요청을 전송한다. */
   private void postJson(String path, Object body) {
     try {
       String json = MAPPER.writeValueAsString(body);
@@ -379,6 +394,7 @@ public class LoadEngine {
     }
   }
 
+  /** 부하 시작 제어 API(/control/runs/{runId}/start) 요청 페이로드. */
   public record StartLoadRequest(
       UUID runId,
       String scenarioId,
@@ -393,6 +409,7 @@ public class LoadEngine {
       long thinkTimeMillis,
       Map<String, Object> settings) {}
 
+  /** 실행 중인 단일 부하 작업의 중단 신호, 완료 여부, 러너 스레드 참조를 보관한다. */
   @Getter
   @Accessors(fluent = true)
   @RequiredArgsConstructor

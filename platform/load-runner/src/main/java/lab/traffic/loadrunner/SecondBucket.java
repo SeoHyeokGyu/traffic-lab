@@ -20,6 +20,7 @@ final class SecondBucket {
   private final Map<String, Double> scenarioMetrics = new ConcurrentHashMap<>();
   private final AtomicInteger activeUsers = new AtomicInteger();
 
+  /** 주 요청의 응답 분류 건수와 성공 요청 지연 시간(ms)을 기록한다. */
   void recordPrimary(Outcome outcome, double latencyMillis) {
     switch (outcome) {
       case SUCCESS -> {
@@ -33,14 +34,17 @@ final class SecondBucket {
     }
   }
 
+  /** 시나리오 고유 지표의 현재 초 마지막 값을 기록한다. */
   void recordScenarioMetric(String metricId, double value) {
     scenarioMetrics.put(metricId, value);
   }
 
+  /** 현재 활성 가상 사용자(또는 목표 RPS) 수를 갱신한다. */
   void setActiveUsers(int count) {
     activeUsers.set(Math.max(0, count));
   }
 
+  /** 현재 초의 카운터·지연 분포·시나리오 지표를 스냅샷으로 꺼내고 버킷을 초기화한다. */
   BucketSnapshot snapshotAndReset() {
     long s = success.sumThenReset();
     long r = rejected.sumThenReset();
@@ -63,6 +67,7 @@ final class SecondBucket {
     return new BucketSnapshot(s, r, c, f, p50, p95, p99, activeUsers.get(), metricsCopy);
   }
 
+  /** 오름차순 정렬된 지연 목록에서 nearest-rank 방식으로 백분위(소수 둘째 자리 반올림)를 계산한다. */
   private static double percentile(List<Double> sorted, double q) {
     if (sorted.isEmpty()) {
       return 0.0;
@@ -71,6 +76,7 @@ final class SecondBucket {
     return Math.round(sorted.get(Math.clamp(index, 0, sorted.size() - 1)) * 100.0) / 100.0;
   }
 
+  /** 1초 구간 지표 스냅샷 레코드. */
   record BucketSnapshot(
       long success,
       long rejected,
