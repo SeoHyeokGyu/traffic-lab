@@ -25,6 +25,7 @@ final class HttpMeasuredClient implements MeasuredHttpClient {
   private final String targetBaseUrl;
   private final SecondBucket bucket;
 
+  /** 대상 Gateway URL 의 끝 슬래시를 정규화해 계측 클라이언트를 초기화한다. */
   HttpMeasuredClient(HttpClient httpClient, String targetBaseUrl, SecondBucket bucket) {
     this.httpClient = httpClient;
     this.targetBaseUrl =
@@ -34,6 +35,10 @@ final class HttpMeasuredClient implements MeasuredHttpClient {
     this.bucket = bucket;
   }
 
+  /**
+   * HTTP 요청을 전송하고 응답 분류와 지연을 측정한다. {@link RequestKind#PRIMARY} 요청만 공통 1초 버킷({@link SecondBucket})에
+   * 집계한다.
+   */
   @Override
   public LoadResponse execute(LoadRequest request, ResponseClassifier classifier) {
     String path = request.path().startsWith("/") ? request.path() : "/" + request.path();
@@ -55,6 +60,7 @@ final class HttpMeasuredClient implements MeasuredHttpClient {
       case PATCH -> builder.method("PATCH", bodyPublisher);
     }
 
+    // 열린 모델에서 예정 시작 시각이 바인딩되어 있으면 실제 전송 시각 대신 예정 시각부터 지연을 잰다.
     long sendStartNanos = System.nanoTime();
     long startNanos =
         SCHEDULED_START_NANOS.isBound()
