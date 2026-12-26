@@ -86,7 +86,7 @@ public class ExperimentOrchestrator {
     }
   }
 
-  /** 작업 스레드를 멈춘다. 진행 중인 실험은 부하 중지 · 장애 해제 뒤 FAILED 로 끝난다. */
+  /** 작업 스레드를 멈춘다. 진행 중인 실험은 부하 중지 · 장애 해제만 하고 그대로 남긴다. 다음 기동이 FAILED 로 끝내고 reset 한다. */
   @PreDestroy
   public synchronized void stop() {
     if (worker == null) {

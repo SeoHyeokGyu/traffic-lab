@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import lab.traffic.contract.model.RunDetail;
 
@@ -16,14 +17,24 @@ final class InMemoryRunStore implements RunStore {
   private final Map<UUID, RunDetail> runs = new ConcurrentHashMap<>();
   private final List<RunTransition> transitions = new CopyOnWriteArrayList<>();
   private final AtomicInteger failingTerminalSaves = new AtomicInteger();
+  private final AtomicBoolean interruptTerminalSave = new AtomicBoolean();
 
   /** 다음 n 번의 종료 상태 저장을 실패시킨다(platform-db 일시 장애). */
   void failTerminalSaves(int n) {
     failingTerminalSaves.set(n);
   }
 
+  /** 다음 종료 상태 저장 중에 인터럽트가 닿은 것처럼 한다. 가상 스레드에서는 DB 소켓이 닫혀 저장이 실패하고 표시가 남는다. */
+  void interruptNextTerminalSave() {
+    interruptTerminalSave.set(true);
+  }
+
   @Override
   public void saveWithTransition(RunDetail detail, RunTransition transition) {
+    if (RunTracker.isTerminal(transition.to()) && interruptTerminalSave.getAndSet(false)) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("socket closed by interrupt");
+    }
     if (RunTracker.isTerminal(transition.to()) && failingTerminalSaves.getAndDecrement() > 0) {
       throw new IllegalStateException("platform-db unavailable");
     }
