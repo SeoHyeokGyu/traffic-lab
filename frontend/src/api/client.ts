@@ -9,6 +9,7 @@ import type {
   ScenarioDetail,
   ScenarioSummary,
 } from './contract';
+import { parseProblemResponse } from './errors';
 import {
   createMockRuns,
   deleteMockRun,
@@ -57,6 +58,11 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
     ...init,
   });
   if (!response.ok) {
+    // 서버가 이유를 적어 보낸 오류만 그대로 넘긴다. 프록시의 HTML 오류 페이지는 화면에 보일 내용이 아니다.
+    if (response.headers.get('Content-Type')?.includes('json')) {
+      const problem = await parseProblemResponse(response);
+      if (problem.detail || problem.errors?.length) throw problem;
+    }
     throw new Error(`API 오류 (${response.status}): ${url}`);
   }
   return (await response.json()) as T;
