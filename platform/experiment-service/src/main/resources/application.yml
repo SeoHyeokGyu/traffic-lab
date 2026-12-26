@@ -10,6 +10,10 @@ spring:
       fail-fast: true
   jackson:
     default-property-inclusion: non_null
+  mvc:
+    problemdetails:
+      # 계약의 오류 응답은 RFC 9457 이다. 켜지 않으면 detail 과 errors 가 빠진 기본 오류 본문이 나간다.
+      enabled: true
   threads:
     virtual:
       enabled: true

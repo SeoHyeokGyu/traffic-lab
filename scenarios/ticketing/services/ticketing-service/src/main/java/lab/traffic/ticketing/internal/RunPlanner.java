@@ -18,8 +18,8 @@ import lab.traffic.ticketing.db.HoldPoolProperties;
 import org.springframework.stereotype.Component;
 
 /**
- * 실험 설정을 검사하고 {@link RunPlan} 으로 바꾼다. {@code validate} 와 {@code prepare} 가 같은 규칙을 쓴다. 지금
- * experiment-service 는 {@code validate} 도 항목별 범위 검사도 하지 않으므로(계약은 플랫폼이 한다고 적는다) 범위와 형식까지 여기서 본다.
+ * 실험 설정을 검사하고 {@link RunPlan} 으로 바꾼다. {@code validate} 와 {@code prepare} 가 같은 규칙을 쓴다. 항목별 범위는
+ * experiment-service 가 먼저 보지만, {@code prepare} 를 직접 부르는 경우도 있어 여기서도 범위와 형식까지 본다.
  */
 @Component
 class RunPlanner {

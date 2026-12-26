@@ -1,11 +1,19 @@
 package lab.traffic.experiment;
 
+import java.util.Optional;
 import java.util.UUID;
 import lab.traffic.contract.model.FaultCondition;
+import lab.traffic.contract.model.RunSettings;
 import lab.traffic.contract.model.RunStatus;
+import lab.traffic.contract.model.ValidationResult;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestClient;
 
-/** 시나리오 계약 {@code /internal/scenario/runs/{runId}/...} 호출. 기다리기와 판정은 RunExecutor 가 한다. */
+/**
+ * 시나리오 계약 {@code validate} 와 {@code /internal/scenario/runs/{runId}/...} 호출. 기다리기와 판정은 RunExecutor
+ * 가 한다.
+ */
 final class ScenarioClient {
 
   /** 202 + 상태 조회로 진행하는 작업(scenario-contract.md §2). */
@@ -26,6 +34,19 @@ final class ScenarioClient {
 
   ScenarioClient(RestClient http) {
     this.http = http;
+  }
+
+  /** 200 이 아니거나 본문이 없으면 빈 값. 4xx · 5xx 와 네트워크 오류는 RestClientException 이다. */
+  Optional<ValidationResult> validate(String baseUrl, RunSettings settings) {
+    ResponseEntity<ValidationResult> response =
+        http.post()
+            .uri(baseUrl + "/internal/scenario/validate")
+            .body(settings)
+            .retrieve()
+            .toEntity(ValidationResult.class);
+    return response.getStatusCode() == HttpStatus.OK
+        ? Optional.ofNullable(response.getBody())
+        : Optional.empty();
   }
 
   void start(String baseUrl, UUID runId, Task task, Object body) {
