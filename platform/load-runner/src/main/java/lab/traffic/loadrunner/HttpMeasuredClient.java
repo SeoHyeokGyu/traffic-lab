@@ -18,6 +18,9 @@ import lab.traffic.loadrunner.api.ResponseClassifier;
 /** 부하 대상 Gateway 로 HTTP 요청을 보내고 응답 분류·지연을 SecondBucket 에 기록하는 계측 호출기. */
 final class HttpMeasuredClient implements MeasuredHttpClient {
 
+  /** 열린 모델(FIXED_RATE)에서 coordinated omission 방지를 위해 예정 시작 시각을 전달한다. */
+  static final ScopedValue<Long> SCHEDULED_START_NANOS = ScopedValue.newInstance();
+
   private final HttpClient httpClient;
   private final String targetBaseUrl;
   private final SecondBucket bucket;
@@ -52,7 +55,11 @@ final class HttpMeasuredClient implements MeasuredHttpClient {
       case PATCH -> builder.method("PATCH", bodyPublisher);
     }
 
-    long startNanos = System.nanoTime();
+    long sendStartNanos = System.nanoTime();
+    long startNanos =
+        SCHEDULED_START_NANOS.isBound()
+            ? Math.min(SCHEDULED_START_NANOS.get(), sendStartNanos)
+            : sendStartNanos;
     LoadResponse loadResponse;
     try {
       HttpResponse<String> response =
