@@ -22,12 +22,15 @@ final class SecondBucket {
 
   void recordPrimary(Outcome outcome, double latencyMillis) {
     switch (outcome) {
-      case SUCCESS -> success.increment();
+      case SUCCESS -> {
+        success.increment();
+        // 지연 백분위는 성공한 요청만으로 계산한다(기능 명세 §4.3).
+        latenciesMillis.add(latencyMillis);
+      }
       case REJECTED -> rejected.increment();
       case CONTENTION -> contention.increment();
       case FAILURE -> failure.increment();
     }
-    latenciesMillis.add(latencyMillis);
   }
 
   void recordScenarioMetric(String metricId, double value) {

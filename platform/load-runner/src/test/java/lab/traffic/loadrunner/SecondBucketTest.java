@@ -25,27 +25,24 @@ class SecondBucketTest {
   }
 
   @Test
-  void aggregatesOutcomesPercentilesAndResetsAfterSnapshot() {
+  void aggregatesOutcomesPercentilesFromSuccessOnlyAndResetsAfterSnapshot() {
     SecondBucket bucket = new SecondBucket();
     bucket.setActiveUsers(12);
     bucket.recordScenarioMetric("customRate", 42.5);
+    // 성공 요청(1..100ms)과 거절/경합/실패(1ms, 5000ms)가 섞여도 백분위는 성공 요청만 반영한다.
     for (int i = 1; i <= 100; i++) {
-      Outcome outcome =
-          switch (i % 4) {
-            case 0 -> Outcome.FAILURE;
-            case 1 -> Outcome.SUCCESS;
-            case 2 -> Outcome.REJECTED;
-            default -> Outcome.CONTENTION;
-          };
-      bucket.recordPrimary(outcome, i);
+      bucket.recordPrimary(Outcome.SUCCESS, i);
+      bucket.recordPrimary(Outcome.REJECTED, 1.0);
+      bucket.recordPrimary(Outcome.CONTENTION, 5000.0);
+      bucket.recordPrimary(Outcome.FAILURE, 5000.0);
     }
 
     SecondBucket.BucketSnapshot first = bucket.snapshotAndReset();
 
-    assertThat(first.success()).isEqualTo(25);
-    assertThat(first.rejected()).isEqualTo(25);
-    assertThat(first.contention()).isEqualTo(25);
-    assertThat(first.failure()).isEqualTo(25);
+    assertThat(first.success()).isEqualTo(100);
+    assertThat(first.rejected()).isEqualTo(100);
+    assertThat(first.contention()).isEqualTo(100);
+    assertThat(first.failure()).isEqualTo(100);
     assertThat(first.p50()).isEqualTo(50.0);
     assertThat(first.p95()).isEqualTo(95.0);
     assertThat(first.p99()).isEqualTo(99.0);

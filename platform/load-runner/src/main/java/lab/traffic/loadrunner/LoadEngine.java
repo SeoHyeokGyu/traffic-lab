@@ -219,15 +219,19 @@ public class LoadEngine {
 
         for (int i = 0; i < currentRps && !run.stopRequested().get(); i++) {
           long seq = userSequence.incrementAndGet();
+          long scheduledNanos = secondStartNanos + i * intervalNanos;
           executor.submit(
-              () -> {
-                try {
-                  scenario.executeVirtualUser(context, seq);
-                } catch (InterruptedException e) {
-                  Thread.currentThread().interrupt();
-                } catch (Exception ignored) {
-                }
-              });
+              () ->
+                  ScopedValue.where(HttpMeasuredClient.SCHEDULED_START_NANOS, scheduledNanos)
+                      .run(
+                          () -> {
+                            try {
+                              scenario.executeVirtualUser(context, seq);
+                            } catch (InterruptedException e) {
+                              Thread.currentThread().interrupt();
+                            } catch (Exception ignored) {
+                            }
+                          }));
           long targetNanos = secondStartNanos + (i + 1L) * intervalNanos;
           long sleepNanos = targetNanos - System.nanoTime();
           if (sleepNanos > 500_000L) {
