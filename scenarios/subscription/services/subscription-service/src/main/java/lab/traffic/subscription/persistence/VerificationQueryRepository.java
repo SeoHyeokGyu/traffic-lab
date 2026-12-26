@@ -14,6 +14,7 @@ public class VerificationQueryRepository {
 
   private final JdbcClient jdbcClient;
 
+  /** DB 에 실제 저장된 총 청약 건수를 조회한다. */
   public long countSaved(UUID runId) {
     return jdbcClient
         .sql("SELECT COUNT(*) FROM subscription_order WHERE run_id = :runId")
@@ -22,6 +23,7 @@ public class VerificationQueryRepository {
         .single();
   }
 
+  /** 동일 사용자가 2건 이상 저장된 중복 초과 건수를 합산한다. */
   public long countDuplicateUsers(UUID runId) {
     return jdbcClient
         .sql(
@@ -40,6 +42,7 @@ public class VerificationQueryRepository {
         .single();
   }
 
+  /** 서버 수신 시각(received_at)이 마감 시각 이후인 접수 건수를 조회한다. */
   public long countAfterDeadline(UUID runId, OffsetDateTime deadlineAt) {
     return jdbcClient
         .sql(
@@ -71,6 +74,7 @@ public class VerificationQueryRepository {
         .list();
   }
 
+  /** 전체 청약 신청 수량의 합을 조회한다. */
   public long sumRequestedQuantity(UUID runId) {
     return jdbcClient
         .sql("SELECT COALESCE(SUM(quantity), 0) FROM subscription_order WHERE run_id = :runId")
@@ -79,6 +83,7 @@ public class VerificationQueryRepository {
         .single();
   }
 
+  /** 배정 테이블에 기록된 총 배정 수량 합을 조회한다. */
   public long sumAllocatedShares(UUID runId) {
     return jdbcClient
         .sql(
@@ -92,6 +97,7 @@ public class VerificationQueryRepository {
         .single();
   }
 
+  /** 배정 수량이 신청 수량을 초과한 건수를 조회한다. */
   public long countAllocatedExceedingRequested(UUID runId) {
     return jdbcClient
         .sql(
@@ -121,6 +127,7 @@ public class VerificationQueryRepository {
         .list();
   }
 
+  /** 환불액과 배정 금액의 합이 예치 증거금과 다른 건수를 조회한다. */
   public long countRefundDepositMismatches(UUID runId, long sharePrice) {
     return jdbcClient
         .sql(
@@ -152,6 +159,7 @@ public class VerificationQueryRepository {
         .list();
   }
 
+  /** 배정 또는 환불액 계산에서 누락된 청약 건수를 조회한다. */
   public long countUnallocatedSubscriptions(UUID runId) {
     return jdbcClient
         .sql(

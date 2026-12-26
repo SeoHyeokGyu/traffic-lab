@@ -22,6 +22,7 @@ class SettingsValidator {
 
   private final ScenarioManifest scenarioManifest;
 
+  /** 전략 축·전략 ID 유효성과 수치 항목 간 대소/선후 관계를 검증한다. */
   ValidationResult validate(RunSettings runSettings) {
     List<FieldError> errors = new ArrayList<>();
     if (runSettings == null) {
@@ -56,6 +57,7 @@ class SettingsValidator {
     return new ValidationResult(errors.isEmpty(), errors);
   }
 
+  /** manifest 에 정의된 비교 축과 전략 ID 가 존재하는지 확인한다. */
   private void validateStrategySelection(RunSettings runSettings, List<FieldError> errors) {
     if (runSettings.getStrategy() == null) {
       errors.add(new FieldError("strategy", "전략 선택이 비어 있습니다."));
@@ -83,6 +85,7 @@ class SettingsValidator {
     }
   }
 
+  /** 설정 맵에서 정수 값을 파싱하며 누락·형식 오류 시 기본값을 사용한다. */
   private static long longValue(Map<String, Object> settings, String key, long defaultValue) {
     Object raw = settings.get(key);
     if (raw instanceof Number number) {

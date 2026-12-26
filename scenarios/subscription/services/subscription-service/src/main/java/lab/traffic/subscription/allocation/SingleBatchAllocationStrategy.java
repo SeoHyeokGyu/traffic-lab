@@ -26,6 +26,7 @@ public class SingleBatchAllocationStrategy implements AllocationStrategy {
     return "single-batch";
   }
 
+  /** 단건 배치로 전체 청약자의 균등 배정과 환불액을 계산한 뒤 500건씩 분할 저장한다. */
   @Override
   public AllocationSummary allocate(ActiveRunContext context, DoubleConsumer progressCallback) {
     long startNanos = System.nanoTime();
@@ -41,6 +42,7 @@ public class SingleBatchAllocationStrategy implements AllocationStrategy {
         EqualAllocationCalculator.calculate(
             context.getRunId(), context.getTotalShares(), context.getSharePrice(), orders);
 
+    // 대량 배정 결과를 한 트랜잭션에 몰지 않도록 CHUNK_SIZE 단위로 나누어 저장하고 진행률을 갱신한다.
     long processed = 0L;
     long allocatedShares = 0L;
     long refundAmount = 0L;

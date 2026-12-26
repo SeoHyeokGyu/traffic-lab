@@ -40,16 +40,19 @@ public class KafkaSubscriptionConsumer {
     this.flushTimeout = flushTimeout;
   }
 
+  /** 브로커 발행 직후 미저장(in-flight) 건수를 증가시킨다. */
   void trackPublished(UUID runId) {
     long count = inFlight.incrementAndGet();
     metrics.updatePendingCount(runId, count);
   }
 
+  /** 브로커 발행 실패 시 증가시켰던 미저장 건수를 되돌린다. */
   void rollbackPublished(UUID runId) {
     long count = inFlight.updateAndGet(current -> Math.max(0L, current - 1));
     metrics.updatePendingCount(runId, count);
   }
 
+  /** Kafka 토픽에서 청약 접수를 배치로 읽어 DB 에 멱등 저장하고 확정 지연을 기록한다. */
   @KafkaListener(
       topics = KafkaTopicConfig.TOPIC_SUBSCRIPTION_ORDERS,
       groupId = "subscription-intake",
@@ -72,6 +75,7 @@ public class KafkaSubscriptionConsumer {
     metrics.updatePendingCount(orders.getFirst().runId(), remaining);
   }
 
+  /** 발행된 메시지가 모두 DB 에 저장될 때까지(최대 flushTimeout) 대기한다. */
   public void awaitFlush(UUID runId) {
     long deadlineNanos = System.nanoTime() + flushTimeout.toNanos();
     while (inFlight.get() > 0 && System.nanoTime() < deadlineNanos) {

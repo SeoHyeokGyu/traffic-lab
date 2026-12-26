@@ -35,6 +35,7 @@ public class InMemoryBatchIntakeStrategy implements IntakeStrategy {
     return "in-memory-batch";
   }
 
+  /** 백그라운드 플러시 가상 스레드를 시작한다. */
   @Override
   public void start(ActiveRunContext context) {
     reset(context.getRunId());
@@ -46,12 +47,14 @@ public class InMemoryBatchIntakeStrategy implements IntakeStrategy {
         Thread.ofVirtual().name("in-memory-intake-" + context.getRunId()).start(this::runFlushLoop);
   }
 
+  /** 청약 접수를 메모리 큐에 적재하고 대기 건수 게이지를 갱신한다. */
   @Override
   public void accept(SubscriptionOrder order) {
     queue.offer(order);
     metrics.updatePendingCount(order.runId(), queue.size());
   }
 
+  /** 후처리 시작 전 큐에 남은 모든 접수를 즉시 비워 DB 에 반영한다. */
   @Override
   public void awaitFlush(UUID runId) {
     drainAll();
@@ -63,6 +66,7 @@ public class InMemoryBatchIntakeStrategy implements IntakeStrategy {
     return queue.size();
   }
 
+  /** 플러시 워커를 중단하고 큐를 비워 실험 상태를 초기화한다. */
   @Override
   public void reset(UUID runId) {
     running.set(false);
@@ -83,6 +87,7 @@ public class InMemoryBatchIntakeStrategy implements IntakeStrategy {
     activeRunId = null;
   }
 
+  /** 배치 크기 또는 플러시 주기마다 큐에서 접수를 꺼내 일괄 저장한다. */
   private void runFlushLoop() {
     while (running.get()) {
       try {

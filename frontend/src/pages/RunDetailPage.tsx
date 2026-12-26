@@ -6,6 +6,8 @@ import {
   Clock,
   Gauge,
   GitCommitHorizontal,
+  GitCompareArrows,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
@@ -222,8 +224,30 @@ export function RunDetailPage() {
               </Link>
             )}
             <Link
+              to={`/compare?ids=${detail.runId}`}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:border-slate-600 hover:text-white"
+            >
+              <GitCompareArrows className="h-4 w-4" />
+              비교 화면
+            </Link>
+            <Link
               to={`/scenarios/${detail.scenarioId}/new`}
+              state={{
+                rerunFrom: {
+                  runId: detail.runId,
+                  strategy: detail.strategy,
+                  settings: detail.settings,
+                  faults: detail.faults ?? [],
+                },
+              }}
               className="inline-flex items-center gap-2 rounded-lg bg-indigo-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-400"
+            >
+              <RotateCcw className="h-4 w-4" />
+              같은 조건으로 재실행
+            </Link>
+            <Link
+              to={`/scenarios/${detail.scenarioId}/new`}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:border-slate-600 hover:text-white"
             >
               <SlidersHorizontal className="h-4 w-4" />새 실험 설정
             </Link>
@@ -424,6 +448,54 @@ export function RunDetailPage() {
           </p>
         )}
       </section>
+
+      {/* Scenario-Specific Metrics */}
+      {scenarioDetail && scenarioDetail.manifest.metrics.length > 0 && (
+        <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-semibold text-white">시나리오 지표 요약</h2>
+              <p className="text-xs text-slate-400">
+                {scenarioDetail.manifest.name} 시나리오에서 수집된 세부 지표입니다.
+              </p>
+            </div>
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {scenarioDetail.manifest.metrics.map((metric) => {
+              const summaryVal = summary?.scenario?.[metric.id];
+              let latestSampleVal: number | null | undefined;
+              for (let i = samples.length - 1; i >= 0; i -= 1) {
+                const candidate = samples[i]?.scenario?.[metric.id];
+                if (candidate !== null && candidate !== undefined) {
+                  latestSampleVal = candidate;
+                  break;
+                }
+              }
+              const displayValue =
+                summaryVal !== null && summaryVal !== undefined ? summaryVal : latestSampleVal;
+              return (
+                <div
+                  key={metric.id}
+                  className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-300">{metric.name}</span>
+                    <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+                      {metric.source}
+                    </span>
+                  </div>
+                  <p className="mt-2 font-mono text-xl font-semibold tabular-nums text-white">
+                    {displayValue !== null && displayValue !== undefined
+                      ? `${formatNumber(displayValue, 2)} ${metric.unit}`
+                      : '-'}
+                  </p>
+                  <p className="mt-1 text-[11px] text-slate-500">{metric.description}</p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Time-Series Charts */}
       <MetricsChart samples={samples} title="1초 단위 시계열 지표" />

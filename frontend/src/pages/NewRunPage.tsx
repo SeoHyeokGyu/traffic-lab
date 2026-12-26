@@ -1,8 +1,13 @@
 import { AlertTriangle, CheckCircle2, Info, Play } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useLocation, useNavigate, useParams } from 'react-router';
 import { apiClient } from '../api/client';
-import type { CreateRunsRequest, ScenarioDetail, ScenarioSummary } from '../api/contract';
+import type {
+  CreateRunsRequest,
+  RunDetail,
+  ScenarioDetail,
+  ScenarioSummary,
+} from '../api/contract';
 import { type FaultCondition, FaultConditionsEditor } from '../components/FaultConditionsEditor';
 import { SubmitErrorBox } from '../components/SubmitErrorBox';
 
@@ -24,9 +29,20 @@ interface ValidationError {
   message: string;
 }
 
+interface RerunLocationState {
+  rerunFrom?: {
+    runId: string;
+    strategy: RunDetail['strategy'];
+    settings: RunDetail['settings'];
+    faults?: FaultCondition[];
+  };
+}
+
 export function NewRunPage() {
   const { scenarioId = 'ticketing' } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const rerunFrom = (location.state as RerunLocationState | null)?.rerunFrom;
 
   const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
   const [detail, setDetail] = useState<ScenarioDetail | null>(null);
@@ -68,20 +84,43 @@ export function NewRunPage() {
 
       if (current) {
         const firstAxis = current.manifest.axes[0];
-        if (firstAxis) {
-          setAxisId(firstAxis.id);
-          setStrategyId(firstAxis.strategies[0]?.id ?? '');
-        }
-        setShape(current.manifest.loadShapes[0] ?? 'RAMP_HOLD');
-
-        const defaults: Record<string, string | number> = {};
-        for (const item of current.manifest.settings) {
-          if (typeof item.defaultValue === 'number' || typeof item.defaultValue === 'string') {
-            defaults[item.id] = item.defaultValue;
+        if (rerunFrom) {
+          setAxisId(rerunFrom.strategy.axisId);
+          setStrategyId(rerunFrom.strategy.strategyId);
+          setMode(rerunFrom.settings.load.mode);
+          setShape(rerunFrom.settings.load.shape);
+          if (rerunFrom.settings.load.requestsPerSecond !== undefined) {
+            setRequestsPerSecond(rerunFrom.settings.load.requestsPerSecond);
           }
+          setVirtualUsers(rerunFrom.settings.load.virtualUsers);
+          setRampSeconds(rerunFrom.settings.load.rampSeconds);
+          setHoldSeconds(rerunFrom.settings.load.holdSeconds);
+          setThinkTimeMillis(rerunFrom.settings.load.thinkTimeMillis);
+
+          const restored: Record<string, string | number> = {};
+          for (const [k, v] of Object.entries(rerunFrom.settings.settings ?? {})) {
+            if (typeof v === 'number' || typeof v === 'string') {
+              restored[k] = v;
+            }
+          }
+          setScenarioSettings(restored);
+          setFaults(rerunFrom.faults ?? []);
+        } else {
+          if (firstAxis) {
+            setAxisId(firstAxis.id);
+            setStrategyId(firstAxis.strategies[0]?.id ?? '');
+          }
+          setShape(current.manifest.loadShapes[0] ?? 'RAMP_HOLD');
+
+          const defaults: Record<string, string | number> = {};
+          for (const item of current.manifest.settings) {
+            if (typeof item.defaultValue === 'number' || typeof item.defaultValue === 'string') {
+              defaults[item.id] = item.defaultValue;
+            }
+          }
+          setScenarioSettings(defaults);
+          setFaults([]);
         }
-        setScenarioSettings(defaults);
-        setFaults([]);
         setSubmitError(null);
       }
       setLoading(false);
@@ -90,7 +129,7 @@ export function NewRunPage() {
     return () => {
       cancelled = true;
     };
-  }, [scenarioId]);
+  }, [scenarioId, rerunFrom]);
 
   const selectedAxis = useMemo(
     () => detail?.manifest.axes.find((a) => a.id === axisId) ?? detail?.manifest.axes[0],
@@ -407,6 +446,15 @@ export function NewRunPage() {
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
+          {rerunFrom && (
+            <div className="flex items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-3 text-xs text-indigo-200">
+              <Info className="h-4 w-4 shrink-0 text-indigo-400" />
+              <span>
+                이전 실험(<span className="font-mono">{rerunFrom.runId.slice(0, 8)}</span>)의
+                전략·부하·시나리오 설정을 불러왔습니다.
+              </span>
+            </div>
+          )}
           {/* 1. 비교 축 및 전략 선택 */}
           <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
             <h2 className="text-base font-semibold text-white">1. 비교 축 및 전략</h2>

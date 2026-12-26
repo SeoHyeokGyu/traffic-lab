@@ -34,12 +34,14 @@ public class SubscriptionLoadScenario implements LoadScenario {
     return "subscription";
   }
 
+  /** 가상 사용자 1명이 1인 한도 내 임의 수량으로 청약 신청 API 를 호출한다. */
   @Override
   public void executeVirtualUser(ScenarioRunContext context, long userSequence) {
     if (context.isStopRequested()) {
       return;
     }
     long maxShares = longSetting(context.settings(), "maxSharesPerUser", 100L);
+    // 시퀀스 번호 기반으로 1 ~ maxShares 사이의 균등한 신청 수량을 만든다.
     long quantity = (userSequence % Math.max(1L, maxShares)) + 1L;
     String userId = "user-" + context.runId() + "-" + userSequence;
     String body =
@@ -60,6 +62,7 @@ public class SubscriptionLoadScenario implements LoadScenario {
     context.http().execute(request, CLASSIFIER);
   }
 
+  /** 시나리오 설정 맵에서 숫자 또는 숫자 문자열 값을 안전하게 추출한다. */
   private static long longSetting(Map<String, Object> settings, String key, long defaultValue) {
     if (settings == null) {
       return defaultValue;

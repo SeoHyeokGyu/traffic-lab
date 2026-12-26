@@ -70,6 +70,10 @@ public class RunLifecycleManager {
     this.metrics = metrics;
   }
 
+  /**
+   * 실험 데이터를 초기화하고 선택된 접수 전략 워커를 비동기로 준비한다. 동일 runId 재요청은 멱등하게 처리하고, 다른 실험이 실행 중이면 409 Conflict 를
+   * 반환한다.
+   */
   public TaskStatus startPrepare(UUID runId, RunSettings runSettings) {
     // 한 번에 실험 하나만 허용한다. 다른 runId 가 점유 중이면 409 Conflict 를 반환한다.
     if (!currentRun.compareAndSet(null, runId) && !runId.equals(currentRun.get())) {
@@ -124,6 +128,7 @@ public class RunLifecycleManager {
     return phaseStatuses.get(Phase.PREPARE);
   }
 
+  /** 마감 시각 + 마감 후 요청 구간 경과 여부를 확인해 부하 종료 조건 충족 상태를 반환한다. */
   public RunStatus getRunStatus(UUID runId) {
     ActiveRunContext ctx = requireActiveContext(runId);
     // 마감 시각 + 마감 후 요청 확인 구간(afterDeadlineSeconds)까지 지나면 부하 종료 조건을 충족한 것으로 본다.
@@ -132,6 +137,7 @@ public class RunLifecycleManager {
     return new RunStatus(runId, endConditionMet);
   }
 
+  /** 미저장 버퍼를 모두 비운 뒤 배정 배치 및 환불액 계산을 비동기로 실행한다. */
   public TaskStatus startPostprocess(UUID runId) {
     ActiveRunContext ctx = requireActiveContext(runId);
     TaskStatus existing = phaseStatuses.get(Phase.POSTPROCESS);
@@ -172,6 +178,7 @@ public class RunLifecycleManager {
     return phaseStatuses.get(Phase.POSTPROCESS);
   }
 
+  /** 7종 정합성 검증을 비동기로 시작한다. */
   public TaskStatus startVerify(UUID runId) {
     ActiveRunContext ctx = requireActiveContext(runId);
     TaskStatus existing = phaseStatuses.get(Phase.VERIFY);
@@ -208,6 +215,7 @@ public class RunLifecycleManager {
     return status;
   }
 
+  /** 접수 전략 워커와 DB 데이터를 정리하고 단일 실험 점유를 해제한다. */
   public TaskStatus startReset(UUID runId) {
     TaskStatus existing = phaseStatuses.get(Phase.RESET);
     if (existing != null && runId.equals(existing.getRunId())) {

@@ -67,6 +67,7 @@ public class RedisStreamIntakeStrategy implements IntakeStrategy {
     return "redis-stream";
   }
 
+  /** 스트림 컨슈머 그룹을 생성하고 백그라운드 소비 가상 스레드를 시작한다. */
   @Override
   public void start(ActiveRunContext context) {
     reset(context.getRunId());
@@ -89,6 +90,7 @@ public class RedisStreamIntakeStrategy implements IntakeStrategy {
             .start(() -> consume(redis, key, runId));
   }
 
+  /** Redis Stream 에 청약 접수를 적재(XADD)하고 미저장 건수를 갱신한다. */
   @Override
   public void accept(SubscriptionOrder order) {
     StringRedisTemplate redis = redisTemplateProvider.getIfAvailable();
@@ -105,6 +107,7 @@ public class RedisStreamIntakeStrategy implements IntakeStrategy {
     metrics.updatePendingCount(order.runId(), count);
   }
 
+  /** 컨슈머 그룹이 스트림의 모든 접수를 저장 완료할 때까지 대기한다. */
   @Override
   public void awaitFlush(UUID runId) {
     long deadlineNanos = System.nanoTime() + flushTimeout.toNanos();
@@ -124,6 +127,7 @@ public class RedisStreamIntakeStrategy implements IntakeStrategy {
     return inFlight.get();
   }
 
+  /** 소비 워커를 종료하고 해당 runId 의 Redis Stream 키를 삭제한다. */
   @Override
   public void reset(UUID runId) {
     running.set(false);
@@ -147,6 +151,7 @@ public class RedisStreamIntakeStrategy implements IntakeStrategy {
     }
   }
 
+  /** XREADGROUP 으로 배치 읽기 후 DB 에 멱등 저장하고 XACK 로 처리 완료를 알린다. */
   private void consume(StringRedisTemplate redis, String key, UUID runId) {
     while (running.get()) {
       try {
