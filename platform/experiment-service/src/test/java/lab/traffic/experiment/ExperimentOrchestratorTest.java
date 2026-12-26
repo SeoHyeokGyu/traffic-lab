@@ -228,7 +228,7 @@ class ExperimentOrchestratorTest {
 
   @Test
   void shutdownDuringCleanUpStillSavesCompletedResult() throws Exception {
-    // 결과가 정해진 뒤 정리 단계의 DELETE faults 중에 종료한다. 인터럽트 표시가 남으면 종료 상태 저장을 다시 시도하지 않는다.
+    // 결과가 정해진 뒤 정리 단계의 DELETE faults 중에 종료하고, 첫 저장도 실패한다.
     server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).delay("/faults", 500);
     ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
     store.failTerminalSaves(1);
@@ -245,13 +245,47 @@ class ExperimentOrchestratorTest {
   void interruptWhileSavingTerminalStateStillSavesCompletedResult() throws Exception {
     server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
     ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
-    store.interruptNextTerminalSave();
+    store.interruptNextSaveTo(RunState.COMPLETED);
 
     UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
     awaitTerminal(orchestrator, runId);
     orchestrator.stop();
 
     assertThat(store.findTransitions(runId).getLast().to()).isEqualTo(RunState.COMPLETED);
+  }
+
+  @Test
+  void shutdownDuringCleanUpOfFailedRunLeavesItForRestartToReset() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).delay("/faults", 500);
+    server.taskStates("prepare", "FAILED");
+    ExperimentOrchestrator first = newOrchestrator(fastProperties());
+    UUID runId = createRun(first, ticketingRequest(List.of()));
+    awaitRequest("DELETE faults");
+
+    first.stop();
+    assertThat(store.findTransitions(runId).getLast().to()).isEqualTo(RunState.PREPARING);
+    assertThat(server.requests()).doesNotContain("POST reset");
+
+    newOrchestrator(fastProperties());
+    awaitRequest("POST reset");
+    assertThat(store.findTransitions(runId).getLast().to()).isEqualTo(RunState.FAILED);
+  }
+
+  @Test
+  void interruptWhileSavingPreparingDoesNotSendPrepare() throws Exception {
+    // DB 에는 QUEUED 로 남아 다음 기동이 정리하지 않는다. 대상이 이 runId 를 잡고 있으면 안 된다.
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+    store.interruptNextSaveTo(RunState.PREPARING);
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+    awaitState(orchestrator, runId, RunState.PREPARING);
+    orchestrator.stop();
+
+    assertThat(store.findTransitions(runId))
+        .extracting(RunStore.RunTransition::to)
+        .containsExactly(RunState.QUEUED);
+    assertThat(server.requests()).doesNotContain("POST prepare");
   }
 
   /** 종료 때는 부하 · 장애만 멈추고 진행 중 상태로 남긴다. 다시 뜰 때 그 상태를 보고 reset 까지 정리한다. */

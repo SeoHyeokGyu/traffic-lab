@@ -70,6 +70,10 @@ final class RunExecutor {
     if (!tracker.advance(run, RunState.PREPARING)) {
       return;
     }
+    // 저장 중에 종료 인터럽트가 닿으면 DB 에는 QUEUED 로 남고 다음 기동은 QUEUED 를 정리하지 않는다. prepare 를 보내지 않고 멈춘다.
+    if (Thread.interrupted()) {
+      throw new InterruptedException();
+    }
     new Execution(run, targetUrl).run();
   }
 
@@ -242,6 +246,9 @@ final class RunExecutor {
           // prepare 를 모두 409 로 거절하므로 진행 중으로 남긴다. 완료 · 취소 · 중단은 이미 정해진 결과라 저장한다.
           if (!interrupted || outcome.state() != RunState.FAILED) {
             tracker.finish(run, outcome.state(), outcome.reason());
+          } else {
+            log.info(
+                "run {}: shut down in {}, leaving it for the next start", runId, detail.getState());
           }
           if (interrupted) {
             Thread.currentThread().interrupt();
