@@ -65,7 +65,9 @@ class ExperimentOrchestratorTest {
     assertThat(detail.getState()).isEqualTo(RunState.COMPLETED);
     assertThat(detail.getVerification()).isNotNull();
     assertThat(detail.getVerification().getPassed()).isTrue();
-    assertThat(server.requests()).contains("POST postprocess", "POST verify", "POST reset");
+    // reset 은 종료 상태를 저장한 뒤에 보낸다.
+    awaitRequest("POST reset");
+    assertThat(server.requests()).contains("POST postprocess", "POST verify");
   }
 
   @Test
