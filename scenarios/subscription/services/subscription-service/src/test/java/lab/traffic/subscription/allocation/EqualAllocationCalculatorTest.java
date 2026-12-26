@@ -70,4 +70,23 @@ class EqualAllocationCalculatorTest {
         .extracting(AllocationRecord::allocatedShares)
         .containsExactlyElementsOf(second.stream().map(AllocationRecord::allocatedShares).toList());
   }
+
+  @Test
+  void handlesEmptyOrdersZeroSharesAndExactDivision() {
+    UUID runId = UUID.randomUUID();
+    assertThat(EqualAllocationCalculator.calculate(runId, 100, 10_000, List.of())).isEmpty();
+
+    OffsetDateTime now = OffsetDateTime.now();
+    List<SubscriptionOrder> orders =
+        List.of(
+            new SubscriptionOrder(UUID.randomUUID(), runId, "u1", 5, 50_000, now),
+            new SubscriptionOrder(UUID.randomUUID(), runId, "u2", 5, 50_000, now));
+
+    List<AllocationRecord> zeroShares =
+        EqualAllocationCalculator.calculate(runId, 0, 10_000, orders);
+    assertThat(zeroShares).allSatisfy(r -> assertThat(r.allocatedShares()).isZero());
+
+    List<AllocationRecord> exact = EqualAllocationCalculator.calculate(runId, 4, 10_000, orders);
+    assertThat(exact).allSatisfy(r -> assertThat(r.allocatedShares()).isEqualTo(2));
+  }
 }

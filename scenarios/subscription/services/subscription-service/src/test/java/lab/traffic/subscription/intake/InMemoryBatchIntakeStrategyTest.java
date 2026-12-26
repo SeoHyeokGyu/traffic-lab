@@ -57,5 +57,45 @@ class InMemoryBatchIntakeStrategyTest {
     captor.getAllValues().forEach(persisted::addAll);
     assertThat(persisted).hasSize(2);
     assertThat(strategy.pendingCount()).isZero();
+    strategy.reset(null);
+  }
+
+  @Test
+  void flushesPeriodicallyOnIntervalEvenBelowBatchSize() throws InterruptedException {
+    SubscriptionRepository repository = mock(SubscriptionRepository.class);
+    SubscriptionMetrics metrics = new SubscriptionMetrics(new SimpleMeterRegistry());
+    InMemoryBatchIntakeStrategy strategy = new InMemoryBatchIntakeStrategy(repository, metrics);
+
+    UUID runId = UUID.randomUUID();
+    ActiveRunContext context =
+        new ActiveRunContext(
+            runId,
+            "in-memory-batch",
+            "single-batch",
+            1_000,
+            10,
+            10_000,
+            OffsetDateTime.now().plusSeconds(60),
+            10,
+            3,
+            100,
+            100,
+            25,
+            100,
+            4);
+
+    strategy.start(context);
+    strategy.accept(
+        new SubscriptionOrder(UUID.randomUUID(), runId, "u1", 5, 50_000, OffsetDateTime.now()));
+    Thread.sleep(120);
+    strategy.awaitFlush(runId);
+    // drainAll() 이 큐에 남은 항목을 직접 비우는 분기
+    strategy.accept(
+        new SubscriptionOrder(UUID.randomUUID(), runId, "u2", 5, 50_000, OffsetDateTime.now()));
+    strategy.reset(runId);
+
+    verify(repository, org.mockito.Mockito.atLeastOnce())
+        .saveBatch(org.mockito.ArgumentMatchers.anyList());
+    assertThat(strategy.pendingCount()).isZero();
   }
 }

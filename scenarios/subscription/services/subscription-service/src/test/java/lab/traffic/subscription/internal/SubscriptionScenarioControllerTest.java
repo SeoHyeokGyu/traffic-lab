@@ -61,6 +61,10 @@ class SubscriptionScenarioControllerTest {
   void clearFaultsAnswersNoContentEvenWithoutAppliedFault() {
     assertThat(controller.clearScenarioFaults(UUID.randomUUID()).getStatusCode())
         .isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(controller.applyScenarioFault(UUID.randomUUID(), null).getStatusCode())
+        .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThatThrownBy(() -> new ScenarioManifest("/missing-manifest.json"))
+        .isInstanceOf(IllegalStateException.class);
   }
 
   @Test
@@ -107,10 +111,39 @@ class SubscriptionScenarioControllerTest {
 
     assertThat(controller.startVerify(runId).getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     awaitState(() -> controller.getVerify(runId).getBody().getState(), TaskState.SUCCEEDED);
-    assertThat(controller.getVerify(runId).getBody().getResult().getPassed()).isTrue();
+    var verifyResult = controller.getVerify(runId).getBody().getResult();
+    assertThat(verifyResult.getPassed()).isTrue();
+    assertThat(verifyResult.getChecks()).hasSize(7);
 
     assertThat(controller.startReset(runId).getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     awaitState(() -> controller.getReset(runId).getBody().getState(), TaskState.SUCCEEDED);
+  }
+
+  @Test
+  void startPrepareIsIdempotentForSameRunIdAndRejectsUnsupportedStrategy()
+      throws InterruptedException {
+    UUID runId = UUID.randomUUID();
+    var first = controller.startPrepare(runId, validSettings()).getBody();
+    awaitState(() -> controller.getPrepare(runId).getBody().getState(), TaskState.SUCCEEDED);
+
+    var repeated = controller.startPrepare(runId, validSettings()).getBody();
+    assertThat(repeated).isNotNull();
+    assertThat(repeated.getRunId()).isEqualTo(first.getRunId());
+    assertThat(repeated.getState()).isEqualTo(TaskState.SUCCEEDED);
+
+    controller.startReset(runId);
+    awaitState(() -> controller.getReset(runId).getBody().getState(), TaskState.SUCCEEDED);
+
+    RunSettings badStrategy =
+        new RunSettings(
+            "2026-12-13.1",
+            new StrategySelection("intake", "unsupported"),
+            Map.of("totalShares", 1000, "maxSharesPerUser", 50, "deadlineSeconds", 60),
+            new LoadSettings(LoadMode.FIXED_RATE, LoadShape.DEADLINE_SURGE, 10, 0, 10));
+    assertThatThrownBy(() -> controller.startPrepare(UUID.randomUUID(), badStrategy))
+        .isInstanceOfSatisfying(
+            ErrorResponseException.class,
+            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
   }
 
   private static void awaitState(
