@@ -16,7 +16,7 @@
 | 확정 | 장애 조건 설정 형식 (계약 변경안) | M1 | `fault-condition-contract.md` | `FaultCondition`, `manifest.faultTargets` 등 계약 변경의 근거와 규칙 (담당 C, A 검토 완료) |
 | 작성 중 | 비교 화면(S-07) 결과 요약 형식 | M1 | `comparison-summary-format.md` | 비교 화면 구성, 요약 지표 표, 기준 대비 변화 계산, 조건 경고 규칙 (담당 C, 팀 검토 전) |
 | 작성 중 | 기능 명세 §5.3 빈칸 점검 | M1 | `features-5.3-gaps.md` | 명세에 빠진 항목과 제안. 팀 점검 후 `features.md`에 반영 |
-| 미작성 | 화면 와이어프레임 | M1 | 이미지 또는 디자인 도구 링크 | 실험 설정, 실행 모니터 우선 |
+| 확정 | 화면 와이어프레임 | M1 | `wireframes/README.md` | 실험 설정(S-03), 실행 모니터(S-04), 결과 상세(S-05) ASCII 와이어프레임 |
 | 확정 | 실험 결과 보고서 양식 | M1 | `results/TEMPLATE.md` | 조건, 전략별 수치, 그래프, 결론, 한계. 보고할 것을 먼저 정해 측정 지표가 빠지지 않게 한다 |
 | 미작성 | 실행 가이드 | M2 | `setup.md` | 로컬 실행, Compose profile, 배포 방법 |
 | 미작성 | 기준 측정 결과 | M2 | `baseline.md` | 서버 용량, 서비스별 메모리, 가상 사용자 상한 |

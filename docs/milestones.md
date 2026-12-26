@@ -87,10 +87,10 @@ gantt
 
 **B**
 - [x] 프런트엔드 뼈대(Vite, 라우팅, 공통 레이아웃)가 서버에 배포됨(배포 파이프라인은 A). 화면 목록(§6)의 S-01 ~ S-10 경로가 빈 페이지로 열림 (S-09 로그인 경로는 #18에서 뺌. 로그인 화면은 M3 A 항목)
-- [ ] 실험 설정(S-03), 실행 모니터(S-04), 결과 상세(S-05)의 와이어프레임이 `docs/deliverables/wireframes/`에 있음
+- [x] 실험 설정(S-03), 실행 모니터(S-04), 결과 상세(S-05)의 와이어프레임이 `docs/deliverables/wireframes/`에 있음 (`wireframes/README.md`)
 - [x] 목업 데이터로 실험 설정 화면 틀이 동작함. 공통 설정(§4.1)을 입력하고 허용 범위를 벗어나면 막힘
 - [x] 부하 생성기 설정 형식(공통 설정, 부하 방식 두 가지, 부하 모양 "증가 → 유지"와 "마감 몰림")이 계약 문서에 들어감. 특정 도구 용어 없이 플랫폼 형식으로 씀(결정 017)
-- [ ] 실험 결과 보고서 양식(`docs/deliverables/results/TEMPLATE.md`) (파일 없음, 2026-12-22 확인)
+- [x] 실험 결과 보고서 양식(`docs/deliverables/results/TEMPLATE.md`)
 
 **C**
 - [x] 장애 조건 설정 형식(종류, 대상, 값, 시작 시점, 지속 시간)이 계약 문서에 들어감
@@ -144,7 +144,7 @@ gantt
 **B**
 - [x] `load-runner`가 가상 스레드로 열린 모델(초당 도착 수 고정)과 닫힌 모델(가상 사용자 수 고정) 부하를 내고, 중단 API로 멈출 수 있음. 끝나면 요청 수와 응답 분류별 건수를 수집함 (`LoadEngine`, PR #27)
 - [x] `load-runner-api` SPI(시나리오 인터페이스, 계측 호출기, 실행 컨텍스트)가 있고, `sample-service`에 매니페스트 id `sample`의 스텁 시나리오(`load` 모듈)를 두어 이를 구현함. B는 시나리오 담당이 `load` 모듈을 시작할 수 있도록 SPI 인터페이스를 B의 M2 첫 주에 먼저 공개함
-- [ ] 부하 생성기 정확도 확인: 도착 간격 오차를 재고, 지연을 예정 시각부터 재는지(coordinated omission 방지) 느린 대상으로 확인함 (아직 안 함: 지연을 예정 시각이 아니라 실제 전송 시각부터 재고, 실패한 요청의 지연도 백분위에 섞임. `HttpMeasuredClient`, `SecondBucket`)
+- [x] 부하 생성기 정확도 확인: 도착 간격 오차를 재고, 지연을 예정 시각부터 재는지(coordinated omission 방지) 느린 대상으로 확인함 (`HttpMeasuredClient.SCHEDULED_START_NANOS`, `SecondBucket` 성공 요청 전용 백분위, `LoadGeneratorAccuracyTest`)
 - [x] 실험 설정 화면이 `manifest` 응답을 읽어 시나리오별 설정 항목을 그림 (`NewRunPage.tsx`, PR #27)
 - [x] 5.2: "DB에 바로 저장" 접수 API가 동작하고, `verify`가 유실 · 중복 · 마감 후 접수 건수를 돌려줌 (`DirectDbIntakeStrategy`, `SubscriptionVerifier`, PR #26)
 
