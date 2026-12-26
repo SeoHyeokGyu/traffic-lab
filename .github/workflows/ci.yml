@@ -84,7 +84,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: read
+      contents: write
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
@@ -98,6 +98,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import glob
+          import json
           import os
           import xml.etree.ElementTree as ET
 
@@ -152,7 +153,42 @@ jobs:
           if step_summary:
               with open(step_summary, "a", encoding="utf-8") as f:
                   f.write(summary)
+
+          def write_badge(filename, label, pair):
+              cov, mis = pair
+              total = cov + mis
+              if total == 0:
+                  payload = {"schemaVersion": 1, "label": label, "message": "N/A", "color": "lightgrey"}
+              else:
+                  pct = cov * 100.0 / total
+                  color = "brightgreen" if pct >= 80.0 else ("yellow" if pct >= 60.0 else "red")
+                  payload = {"schemaVersion": 1, "label": label, "message": f"{pct:.1f}%", "color": color}
+              with open(filename, "w", encoding="utf-8") as f:
+                  json.dump(payload, f)
+
+          write_badge("/tmp/coverage-line.json", "Line Coverage", totals["LINE"])
+          write_badge("/tmp/coverage-branch.json", "Branch Coverage", totals["BRANCH"])
           PY
+      - name: Update coverage badges
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin badges >/dev/null 2>&1; then
+            git fetch origin badges
+            git worktree add /tmp/badges-wt origin/badges
+            git -C /tmp/badges-wt checkout -B badges
+          else
+            git worktree add --orphan -b badges /tmp/badges-wt
+          fi
+          cp /tmp/coverage-line.json /tmp/badges-wt/coverage-line.json
+          cp /tmp/coverage-branch.json /tmp/badges-wt/coverage-branch.json
+          if [ -n "$(git -C /tmp/badges-wt status --porcelain)" ]; then
+            git -C /tmp/badges-wt add coverage-line.json coverage-branch.json
+            git -C /tmp/badges-wt commit -m "chore: update coverage badges for ${GITHUB_SHA::12}"
+            git -C /tmp/badges-wt push origin badges
+          fi
+          git worktree remove --force /tmp/badges-wt
       - name: Comment JaCoCo coverage on PR
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/github-script@v7
