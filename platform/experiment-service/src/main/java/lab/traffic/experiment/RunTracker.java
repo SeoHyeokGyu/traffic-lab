@@ -121,37 +121,52 @@ final class RunTracker {
    */
   private void persist(RunDetail detail, RunTransition transition) {
     int attempts = isTerminal(transition.to()) ? TERMINAL_SAVE_ATTEMPTS : 1;
-    for (int attempt = 1; ; attempt++) {
-      try {
-        store.saveWithTransition(detail, transition);
-        return;
-      } catch (RuntimeException e) {
-        if (attempt >= attempts || !sleepBeforeRetry(attempt)) {
-          log.error(
-              "run {}: saving {} -> {} to platform-db failed",
+    boolean interrupted = false;
+    try {
+      for (int attempt = 1; ; attempt++) {
+        try {
+          store.saveWithTransition(detail, transition);
+          return;
+        } catch (RuntimeException e) {
+          if (attempt >= attempts) {
+            log.error(
+                "run {}: saving {} -> {} to platform-db failed",
+                detail.getRunId(),
+                transition.from(),
+                transition.to(),
+                e);
+            return;
+          }
+          log.warn(
+              "run {}: saving {} -> {} failed, retrying: {}",
               detail.getRunId(),
               transition.from(),
               transition.to(),
-              e);
-          return;
+              e.getMessage());
+          interrupted |= sleepBeforeRetry(attempt);
         }
-        log.warn(
-            "run {}: saving {} -> {} failed, retrying: {}",
-            detail.getRunId(),
-            transition.from(),
-            transition.to(),
-            e.getMessage());
+      }
+    } finally {
+      if (interrupted) {
+        Thread.currentThread().interrupt();
       }
     }
   }
 
+  /**
+   * 서비스 종료 인터럽트가 저장 중에 닿으면 저장이 실패하고 표시가 남는다. 표시를 지워야 다시 저장할 수 있다.
+   *
+   * @return 인터럽트됐으면 true. 부른 쪽이 표시를 되살린다.
+   */
   private static boolean sleepBeforeRetry(int attempt) {
+    if (Thread.interrupted()) {
+      return true;
+    }
     try {
       Thread.sleep(TERMINAL_SAVE_BACKOFF.multipliedBy(attempt));
-      return true;
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
       return false;
+    } catch (InterruptedException e) {
+      return true;
     }
   }
 }

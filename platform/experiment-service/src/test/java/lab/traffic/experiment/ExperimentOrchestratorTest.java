@@ -65,7 +65,9 @@ class ExperimentOrchestratorTest {
     assertThat(detail.getState()).isEqualTo(RunState.COMPLETED);
     assertThat(detail.getVerification()).isNotNull();
     assertThat(detail.getVerification().getPassed()).isTrue();
-    assertThat(server.requests()).contains("POST postprocess", "POST verify", "POST reset");
+    // reset 은 종료 상태를 저장한 뒤에 보낸다.
+    awaitRequest("POST reset");
+    assertThat(server.requests()).contains("POST postprocess", "POST verify");
   }
 
   @Test
@@ -150,8 +152,7 @@ class ExperimentOrchestratorTest {
 
     orchestrator.stop();
 
-    // 종료 상태로 끝나므로 다음 기동은 이 실험을 정리하지 않는다. 그래서 종료 때 부하 · 장애를 정리해야 한다.
-    assertShutdownCleanedUp(orchestrator, runId, deletesBefore);
+    assertStoppedAndLeftInProgress(runId, RunState.RUNNING, deletesBefore);
   }
 
   @Test
@@ -170,23 +171,137 @@ class ExperimentOrchestratorTest {
 
     orchestrator.stop();
 
-    assertShutdownCleanedUp(orchestrator, runId, deletesBefore);
-    RunDetail detail = orchestrator.getRun(runId).orElseThrow();
-    assertThat(detail.getState()).isEqualTo(RunState.FAILED);
-    assertThat(detail.getEndReason().getMessage()).contains("종료");
-    assertThat(server.requests()).doesNotContain("POST reset");
+    assertStoppedAndLeftInProgress(runId, RunState.RUNNING, deletesBefore);
   }
 
-  private void assertShutdownCleanedUp(
-      ExperimentOrchestrator orchestrator, UUID runId, long deletesBefore) {
-    assertThat(orchestrator.isTerminal(runId)).isTrue();
+  @Test
+  void shutdownDuringFaultApplyIsNotRecordedAsFaultFailure() throws Exception {
+    // PUT faults 중에 닿은 인터럽트는 "장애 적용 실패"로 보인다. 그 결과를 저장하면 다시 떠도 reset 을 보내지 않는다.
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).delay("/faults", 500);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of(errorRateFault(0))));
+    awaitRequest("PUT faults");
+
+    orchestrator.stop();
+
+    assertThat(store.findTransitions(runId).getLast().to()).isEqualTo(RunState.PREPARING);
+    assertThat(server.requests()).contains("DELETE faults").doesNotContain("POST reset");
+  }
+
+  @Test
+  void restartAfterShutdownFailsRunOnceAndResetsSoNextRunIsAccepted() throws Exception {
+    server =
+        new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST)
+            .endConditionMet(false)
+            .rejectPrepareUntilReset();
+    ExperimentOrchestrator first = newOrchestrator(fastProperties());
+    UUID interrupted = createRun(first, ticketingRequest(List.of(), 0, 30));
+    awaitState(first, interrupted, RunState.RUNNING);
+    awaitRequest("GET status");
+    first.stop();
+    server.endConditionMet(true);
+
+    ExperimentOrchestrator restarted = newOrchestrator(fastProperties());
+    UUID next = createRun(restarted, ticketingRequest(List.of()));
+
+    assertThat(awaitTerminal(restarted, next).getState()).isEqualTo(RunState.COMPLETED);
+    assertThat(restarted.getRun(interrupted).orElseThrow().getState()).isEqualTo(RunState.FAILED);
+    assertThat(store.findTransitions(interrupted))
+        .extracting(RunStore.RunTransition::to)
+        .containsExactly(RunState.QUEUED, RunState.PREPARING, RunState.RUNNING, RunState.FAILED);
+    assertThat(server.resetCount(interrupted)).isEqualTo(1);
+  }
+
+  @Test
+  void shutdownDuringResetKeepsCompletedResult() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    server.taskStates("reset", "RUNNING");
+    ExperimentOrchestrator first = newOrchestrator(fastProperties());
+    UUID runId = createRun(first, ticketingRequest(List.of()));
+    awaitRequest("GET reset");
+
+    first.stop();
+    ExperimentOrchestrator restarted = newOrchestrator(fastProperties());
+
+    assertThat(restarted.getRun(runId).orElseThrow().getState()).isEqualTo(RunState.COMPLETED);
+    assertThat(store.findTransitions(runId).getLast().to()).isEqualTo(RunState.COMPLETED);
+  }
+
+  @Test
+  void shutdownDuringCleanUpStillSavesCompletedResult() throws Exception {
+    // 결과가 정해진 뒤 정리 단계의 DELETE faults 중에 종료하고, 첫 저장도 실패한다.
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).delay("/faults", 500);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+    store.failTerminalSaves(1);
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+    // 하나는 VERIFYING 에 들어갈 때, 하나는 정리 단계가 보낸다.
+    awaitCount("DELETE faults", 2);
+
+    orchestrator.stop();
+
+    assertThat(store.findTransitions(runId).getLast().to()).isEqualTo(RunState.COMPLETED);
+  }
+
+  @Test
+  void interruptWhileSavingTerminalStateStillSavesCompletedResult() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+    store.interruptNextSaveTo(RunState.COMPLETED);
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+    awaitTerminal(orchestrator, runId);
+    orchestrator.stop();
+
+    assertThat(store.findTransitions(runId).getLast().to()).isEqualTo(RunState.COMPLETED);
+  }
+
+  @Test
+  void shutdownDuringCleanUpOfFailedRunLeavesItForRestartToReset() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).delay("/faults", 500);
+    server.taskStates("prepare", "FAILED");
+    ExperimentOrchestrator first = newOrchestrator(fastProperties());
+    UUID runId = createRun(first, ticketingRequest(List.of()));
+    awaitRequest("DELETE faults");
+
+    first.stop();
+    assertThat(store.findTransitions(runId).getLast().to()).isEqualTo(RunState.PREPARING);
+    assertThat(server.requests()).doesNotContain("POST reset");
+
+    newOrchestrator(fastProperties());
+    awaitRequest("POST reset");
+    assertThat(store.findTransitions(runId).getLast().to()).isEqualTo(RunState.FAILED);
+  }
+
+  @Test
+  void interruptWhileSavingPreparingDoesNotSendPrepare() throws Exception {
+    // DB 에는 QUEUED 로 남아 다음 기동이 정리하지 않는다. 대상이 이 runId 를 잡고 있으면 안 된다.
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    ExperimentOrchestrator orchestrator = newOrchestrator(fastProperties());
+    store.interruptNextSaveTo(RunState.PREPARING);
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+    awaitState(orchestrator, runId, RunState.PREPARING);
+    orchestrator.stop();
+
+    assertThat(store.findTransitions(runId))
+        .extracting(RunStore.RunTransition::to)
+        .containsExactly(RunState.QUEUED);
+    assertThat(server.requests()).doesNotContain("POST prepare");
+  }
+
+  /** 종료 때는 부하 · 장애만 멈추고 진행 중 상태로 남긴다. 다시 뜰 때 그 상태를 보고 reset 까지 정리한다. */
+  private void assertStoppedAndLeftInProgress(UUID runId, RunState state, long deletesBefore) {
     assertThat(store.findAll())
         .filteredOn(d -> d.getRunId().equals(runId))
         .singleElement()
-        .satisfies(d -> assertThat(RunTracker.isTerminal(d.getState())).isTrue());
-    assertThat(server.requests()).contains("POST stop");
-    assertThat(server.requests().stream().filter("DELETE faults"::equals).count())
+        .satisfies(d -> assertThat(d.getState()).isEqualTo(state));
+    assertThat(store.findTransitions(runId).getLast().to()).isEqualTo(state);
+    List<String> requests = server.requests();
+    assertThat(requests).contains("POST stop").doesNotContain("POST reset");
+    assertThat(requests.stream().filter("DELETE faults"::equals).count())
         .isGreaterThan(deletesBefore);
+    assertThat(requests.lastIndexOf("DELETE faults")).isGreaterThan(requests.indexOf("POST stop"));
   }
 
   @Test

@@ -11,10 +11,12 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 /** 시나리오 대상 서비스와 load-runner 제어 API 를 흉내 내는 테스트용 HTTP 서버. 받은 요청을 순서대로 남긴다. */
@@ -34,6 +36,9 @@ final class FakeScenarioServer implements AutoCloseable {
       new ConcurrentHashMap<>();
   private final AtomicBoolean endConditionMet = new AtomicBoolean(true);
   private final AtomicLong faultPutStatus = new AtomicLong(204);
+  private final List<String> resetRunIds = new CopyOnWriteArrayList<>();
+  private final AtomicReference<String> occupiedBy = new AtomicReference<>();
+  private volatile boolean rejectPrepareUntilReset;
   private volatile Consumer<String> onRequest = r -> {};
 
   FakeScenarioServer(String manifestPath) throws IOException {
@@ -101,6 +106,17 @@ final class FakeScenarioServer implements AutoCloseable {
     return this;
   }
 
+  /** 5.1 처럼 앞 runId 의 POST reset 을 받기 전에는 다른 runId 의 POST prepare 에 409 로 답한다. */
+  FakeScenarioServer rejectPrepareUntilReset() {
+    rejectPrepareUntilReset = true;
+    return this;
+  }
+
+  /** 이 runId 로 받은 POST reset 수. */
+  long resetCount(UUID runId) {
+    return resetRunIds.stream().filter(runId.toString()::equals).count();
+  }
+
   FakeScenarioServer onRequest(Consumer<String> listener) {
     onRequest = listener;
     return this;
@@ -126,6 +142,16 @@ final class FakeScenarioServer implements AutoCloseable {
     Integer failStatus = failing == null ? null : failing.pollFirst();
     if (failStatus != null) {
       respond(exchange, failStatus, "{}");
+      return;
+    }
+    if ("POST reset".equals(request)) {
+      resetRunIds.add(runId);
+      occupiedBy.updateAndGet(current -> runId.equals(current) ? null : current);
+    }
+    if (rejectPrepareUntilReset
+        && "POST prepare".equals(request)
+        && !runId.equals(occupiedBy.updateAndGet(current -> current == null ? runId : current))) {
+      respond(exchange, 409, "{}");
       return;
     }
     switch (task) {

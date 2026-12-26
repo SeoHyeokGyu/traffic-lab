@@ -29,6 +29,9 @@ import org.springframework.web.client.RestClientException;
  *
  * <p>어느 단계에서 끝나든 부하 중지 · 장애 해제 · 지표 요약을 한 뒤 종료 상태로 옮기고, 그다음 reset 이 끝나기를(제한 시간까지) 기다린다. 대기열 작업 스레드는
  * 이 메서드가 돌아온 뒤에 다음 실험을 꺼내므로 다음 prepare 는 앞 실험의 reset 뒤에 온다.
+ *
+ * <p>서비스가 종료될 때는 부하 중지 · 장애 해제만 하고 진행 중 상태로 남긴다. 다시 뜰 때 강제 종료된 실험과 같은 경로({@link
+ * #cleanUpAbandoned})가 FAILED 로 끝내고 reset 한다.
  */
 @Slf4j
 final class RunExecutor {
@@ -66,6 +69,10 @@ final class RunExecutor {
     }
     if (!tracker.advance(run, RunState.PREPARING)) {
       return;
+    }
+    // 저장 중에 종료 인터럽트가 닿으면 DB 에는 QUEUED 로 남고 다음 기동은 QUEUED 를 정리하지 않는다. prepare 를 보내지 않고 멈춘다.
+    if (Thread.interrupted()) {
+      throw new InterruptedException();
     }
     new Execution(run, targetUrl).run();
   }
@@ -204,8 +211,8 @@ final class RunExecutor {
     }
 
     /**
-     * 어떤 예외(Error · 인터럽트 포함)로 빠져나가도 종료 상태로 옮긴다. 종료 상태가 없으면 실험이 진행 중으로 남아 {@code end} 이벤트 · 삭제 · 킬
-     * 스위치가 모두 막힌다.
+     * 어떤 예외(Error 포함)로 빠져나가도 종료 상태로 옮긴다. 종료 상태가 없으면 실험이 진행 중으로 남아 {@code end} 이벤트 · 삭제 · 킬 스위치가 모두
+     * 막힌다. 서비스 종료(인터럽트)만 예외다. 끝까지 가지 못한 실험은 진행 중으로 남겨 다음 기동이 정리하게 한다.
      */
     void run() throws InterruptedException {
       RunEnded outcome = RunEnded.failed(failureCode(detail.getState()), "실행이 예기치 않게 중단되었습니다.");
@@ -219,27 +226,30 @@ final class RunExecutor {
       } catch (RunEnded ended) {
         outcome = ended;
       } catch (InterruptedException e) {
-        // 서비스 종료. 종료 상태로 남기면 다음 기동이 이 실험을 정리하지 않으므로 부하 중지 · 장애 해제는 지금 한다. 인터럽트 표시를 되살리면
-        // HTTP 호출이 바로 실패하므로 정리와 종료 상태 저장 뒤에 되살린다. reset 은 기다리지 않는다(다음 prepare 가 한 번 더 지운다, 계약 §2).
         interrupted = true;
-        outcome = shutdownOutcome();
         throw e;
       } catch (Exception e) {
-        if (Thread.currentThread().isInterrupted()) {
-          // HTTP 호출 중에 닿은 종료 인터럽트는 InterruptedException 이 아니라 RestClientException 으로 나오고 표시만 남는다.
-          outcome = shutdownOutcome();
-        } else {
+        // HTTP 호출 중에 닿은 종료 인터럽트는 InterruptedException 이 아니라 RestClientException 으로 나오고 표시만 남는다.
+        if (!Thread.currentThread().isInterrupted()) {
           log.warn("run {}: failed in {}", runId, detail.getState(), e);
-          outcome = RunEnded.failed(failureCode(detail.getState()), "실행 중 오류: " + e.getMessage());
         }
+        outcome = RunEnded.failed(failureCode(detail.getState()), "실행 중 오류: " + e.getMessage());
       } finally {
-        // 남은 인터럽트 표시를 지우고 정리 · 종료 상태 저장을 한다. 표시가 남아 있으면 stop · DELETE faults 가 보내지지도 않고 실패하고
-        // 종료 상태 저장 재시도도 건너뛴다.
+        // 인터럽트 표시가 남아 있으면 stop · DELETE faults 가 보내지지도 않고 실패하고 종료 상태 저장도 실패할 수 있다. 정리 앞뒤로 지우고
+        // 끝에서 되살린다.
         interrupted |= Thread.interrupted();
         try {
           cleanUp();
         } finally {
-          tracker.finish(run, outcome.state(), outcome.reason());
+          interrupted |= Thread.interrupted();
+          // 종료 중의 FAILED 는 인터럽트가 만든 것일 수 있다(장애 적용 실패 등으로 보인다). 저장하면 다음 기동이 reset 을 보내지 않아 대상이 이후
+          // prepare 를 모두 409 로 거절하므로 진행 중으로 남긴다. 완료 · 취소 · 중단은 이미 정해진 결과라 저장한다.
+          if (!interrupted || outcome.state() != RunState.FAILED) {
+            tracker.finish(run, outcome.state(), outcome.reason());
+          } else {
+            log.info(
+                "run {}: shut down in {}, leaving it for the next start", runId, detail.getState());
+          }
           if (interrupted) {
             Thread.currentThread().interrupt();
           } else {
@@ -247,10 +257,6 @@ final class RunExecutor {
           }
         }
       }
-    }
-
-    private RunEnded shutdownOutcome() {
-      return RunEnded.failed(failureCode(detail.getState()), "experiment-service 가 종료되었습니다.");
     }
 
     private void prepare() throws InterruptedException {
