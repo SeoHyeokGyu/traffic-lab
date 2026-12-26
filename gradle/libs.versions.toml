@@ -5,6 +5,7 @@ spring-boot = "4.2.0"
 spring-cloud = "2026.0.0"
 spotless = "8.12.0"
 google-java-format = "1.30.0"
+jacoco = "0.8.14"
 
 [libraries]
 spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }

@@ -17,3 +17,24 @@ spotless {
         endWithNewline()
     }
 }
+
+val jacocoToolVersion = libs.versions.jacoco.get()
+
+subprojects {
+    if (path == ":platform:scenario-contract") {
+        return@subprojects
+    }
+    pluginManager.withPlugin("java") {
+        apply(plugin = "jacoco")
+        extensions.configure<JacocoPluginExtension> {
+            toolVersion = jacocoToolVersion
+        }
+        tasks.withType<JacocoReport>().configureEach {
+            dependsOn(tasks.named("test"))
+            reports {
+                xml.required.set(true)
+                html.required.set(true)
+            }
+        }
+    }
+}
