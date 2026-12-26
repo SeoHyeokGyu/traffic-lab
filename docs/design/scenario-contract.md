@@ -38,6 +38,53 @@
 | VERIFYING | `POST verify` → `GET verify`를 1초마다 | `SUCCEEDED`이면 결과를 저장 |
 | 종료 상태 진입 | `POST reset` → `GET reset` | `SUCCEEDED`. 실패하면 기록만 하고 다음 `prepare`가 한 번 더 지운다(§4.7) |
 
+```mermaid
+sequenceDiagram
+    participant UI as lab-ui (브라우저)
+    participant EXP as experiment-service
+    participant LR as load-runner
+    participant GW as gateway
+    participant TGT as 대상 서비스
+
+    UI->>EXP: POST /api/runs (전략·부하·장애)
+    EXP->>TGT: POST /internal/scenario/validate
+    TGT-->>EXP: ValidationResult
+    EXP->>TGT: POST /internal/scenario/runs/{id}/prepare (202)
+    loop 1초 폴링 (PREPARING)
+        EXP->>TGT: GET /internal/scenario/runs/{id}/prepare
+    end
+    opt 장애 주입 시 (startAtSecond=0 또는 예약 시각)
+        EXP->>TGT: PUT /internal/scenario/runs/{id}/faults (204)
+    end
+    EXP->>LR: POST /control/runs/{id}/start (RUNNING)
+    loop 부하 구간
+        LR->>GW: 부하 요청
+        GW->>TGT: 대상 API 호출
+        LR-->>EXP: POST /internal/load-runner/runs/{id}/metrics (1초마다)
+        EXP-->>UI: SSE metrics · state
+        EXP->>TGT: GET /internal/scenario/runs/{id}/status
+    end
+    LR-->>EXP: POST /internal/load-runner/runs/{id}/complete
+    opt postprocess.supported == true (예: 5.2 배정 배치)
+        EXP->>TGT: POST /internal/scenario/runs/{id}/postprocess (202)
+        loop 완료 또는 timeoutSettingId 초과까지 폴링
+            EXP->>TGT: GET /internal/scenario/runs/{id}/postprocess
+        end
+    end
+    opt 장애 해제 (VERIFYING 진입·취소·중단·실패)
+        EXP->>TGT: DELETE /internal/scenario/runs/{id}/faults (204)
+    end
+    EXP->>TGT: POST /internal/scenario/runs/{id}/verify (202)
+    loop 1초 폴링 (VERIFYING)
+        EXP->>TGT: GET /internal/scenario/runs/{id}/verify
+    end
+    EXP->>EXP: 요약 지표·검증 결과 저장 → SSE end
+    EXP->>TGT: POST /internal/scenario/runs/{id}/reset (202)
+    loop 완료 또는 timeout까지 폴링
+        EXP->>TGT: GET /internal/scenario/runs/{id}/reset
+    end
+```
+
 **오래 걸리는 일은 비동기로 한다.** `prepare`(데이터 채우기)와 `postprocess`(배정 배치)는 수십 초 넘게 걸릴 수 있다. 응답을 기다리며 연결을 붙잡으면 취소와 킬 스위치를 처리하기 어렵고, 타임아웃을 호출마다 따로 맞춰야 한다. 네 작업 모두 같은 모양(202 + 상태 조회)으로 둔다.
 
 **다시 보내도 안전하다.** 같은 `runId`로 POST를 다시 보내면 새로 시작하지 않고 지금 상태를 돌려준다. `PUT faults`는 값을 덮어쓰고, `DELETE faults`는 몇 번 불러도 204다. 플랫폼은 네트워크 오류가 나면 그냥 다시 보낸다.

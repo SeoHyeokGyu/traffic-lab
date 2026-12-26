@@ -118,6 +118,36 @@ Gateway에 둘 계획이기 때문이다(아직 구현 전). 장애 주입(Toxip
 공통 인프라: Eureka(서비스 디스커버리), Spring Cloud Config(설정), Kafka(청약 접수), Redis, PostgreSQL,
 Prometheus · Grafana · Zipkin(관측).
 
+### 실험 실행 흐름
+
+```mermaid
+sequenceDiagram
+    participant UI as lab-ui (브라우저)
+    participant EXP as experiment-service
+    participant LR as load-runner
+    participant GW as gateway
+    participant TGT as 대상 서비스 (5.1 · 5.2 · 5.3)
+
+    UI->>EXP: 1. POST /api/runs (전략·부하·장애 설정)
+    EXP->>TGT: 2. POST /internal/scenario/runs/{id}/prepare
+    Note over EXP,TGT: 초기 데이터 생성 · 버퍼 워커 준비 (PREPARING)
+    EXP->>LR: 3. POST /control/runs/{id}/start (RUNNING)
+    loop 부하 구간
+        LR->>GW: 시나리오 부하 요청
+        GW->>TGT: 라우팅 · 토큰 검증 · 상관관계 ID 전파
+        LR-->>EXP: 1초마다 요청 지표 콜백
+        EXP-->>UI: SSE (metrics · state) 실시간 푸시
+    end
+    opt 후처리 지원 시나리오 (예: 5.2 배정 배치)
+        EXP->>TGT: 4. POST /internal/scenario/runs/{id}/postprocess
+    end
+    EXP->>TGT: 5. POST /internal/scenario/runs/{id}/verify
+    TGT-->>EXP: 정합성 검증 결과 반환 (VERIFYING)
+    EXP->>EXP: 요약 지표·검증 결과 저장 (COMPLETED)
+    EXP->>TGT: 6. POST /internal/scenario/runs/{id}/reset
+    Note over EXP,TGT: 해당 runId 데이터·상태 정리
+```
+
 ## 서비스 구성 (예정)
 
 `ticketing-service` 이하 대상 서비스 네 개는 1차 개발 시나리오 기준이며 이름은 가칭이다.
