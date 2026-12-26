@@ -23,6 +23,13 @@ class DataSourceConfig {
   /** 만료 작업 하나, 준비 · 검증 · 정리 하나, health 하나. PostgreSQL 연결 상한에서 이만큼을 늘 더 쓴다. */
   static final int CONTROL_POOL_SIZE = 3;
 
+  /**
+   * DB 가 응답 없이 멈췄을 때 응답 하나를 기다리는 한도(초). pgjdbc 기본값은 끝없이 기다린다. 정상인 문장을 끊지 않게 가장 긴 것보다 넉넉히 둔다. 준비의
+   * TRUNCATE 가 테이블 셋의 락을 10초씩 기다려 30초까지 걸릴 수 있다(SeatStore). 정리의 DELETE 는 행마다 락을 기다리지만, 그때는 이 서비스가
+   * 쓰기를 모두 멈춘 뒤다.
+   */
+  private static final int SOCKET_TIMEOUT_SECONDS = 60;
+
   @Bean
   HikariDataSource controlDataSource(DataSourceProperties properties) {
     return pool(properties, "control", CONTROL_POOL_SIZE);
@@ -52,6 +59,7 @@ class DataSourceConfig {
     dataSource.setPoolName(name);
     dataSource.setMaximumPoolSize(size);
     dataSource.setMinimumIdle(size);
+    dataSource.addDataSourceProperty("socketTimeout", String.valueOf(SOCKET_TIMEOUT_SECONDS));
     return dataSource;
   }
 }

@@ -8,6 +8,7 @@ import java.sql.SQLTransientConnectionException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Properties;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -91,11 +92,18 @@ public class HoldPool {
     List<Connection> probes = new ArrayList<>();
     try (Borrowed borrowed = () -> closeAll(probes)) {
       while (probes.size() < extra) {
-        probes.add(
-            DriverManager.getConnection(
-                dataSource.getJdbcUrl(), dataSource.getUsername(), dataSource.getPassword()));
+        probes.add(connectOutsidePool());
       }
     }
+  }
+
+  /** 풀이 여는 커넥션과 같은 드라이버 속성(소켓 제한 시간)을 쓴다. */
+  Connection connectOutsidePool() throws SQLException {
+    Properties driverProperties = new Properties();
+    driverProperties.putAll(dataSource.getDataSourceProperties());
+    driverProperties.setProperty("user", dataSource.getUsername());
+    driverProperties.setProperty("password", dataSource.getPassword());
+    return DriverManager.getConnection(dataSource.getJdbcUrl(), driverProperties);
   }
 
   private void setLimit(int size) {
