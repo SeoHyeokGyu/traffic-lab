@@ -1,9 +1,25 @@
-import { AlertTriangle, ArrowUpDown, Filter, GitCompareArrows, RotateCcw } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowUpDown,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Film,
+  Filter,
+  GitCompareArrows,
+  RotateCcw,
+} from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { apiClient } from '../api/client';
+import { apiClient, type RecordingMeta } from '../api/client';
 import type { RunState, RunSummary, ScenarioSummary } from '../api/contract';
 import { RunStateBadge } from '../components/RunStateBadge';
+import {
+  groupRunsByBatch,
+  matchesPeriod,
+  type PeriodFilter,
+  type RecordingFilter,
+} from '../lib/runHistoryHelpers';
 
 type SortKey = 'latest' | 'successTps' | 'latencyP99' | 'errorRate';
 
@@ -16,6 +32,19 @@ const RUN_STATES: Array<{ value: RunState; label: string }> = [
   { value: 'CANCELLED', label: '취소됨' },
   { value: 'ABORTED', label: '강제 중단' },
   { value: 'FAILED', label: '실패' },
+];
+
+const PERIOD_OPTIONS: Array<{ value: PeriodFilter; label: string }> = [
+  { value: 'ALL', label: '전체 기간' },
+  { value: 'TODAY', label: '오늘' },
+  { value: '7D', label: '최근 7일' },
+  { value: '30D', label: '최근 30일' },
+];
+
+const RECORDING_OPTIONS: Array<{ value: RecordingFilter; label: string }> = [
+  { value: 'ALL', label: '전체' },
+  { value: 'RECORDED', label: '녹화됨' },
+  { value: 'UNRECORDED', label: '미지정' },
 ];
 
 const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
@@ -48,31 +77,44 @@ export function RunHistoryPage() {
   const navigate = useNavigate();
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
+  const [recordings, setRecordings] = useState<Record<string, RecordingMeta>>({});
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
 
   const [scenarioFilter, setScenarioFilter] = useState<string>('ALL');
   const [strategyFilter, setStrategyFilter] = useState<string>('ALL');
   const [stateFilter, setStateFilter] = useState<string>('ALL');
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('ALL');
+  const [requestedByFilter, setRequestedByFilter] = useState<string>('ALL');
+  const [recordingFilter, setRecordingFilter] = useState<RecordingFilter>('ALL');
   const [sortBy, setSortBy] = useState<SortKey>('latest');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [expandedBatches, setExpandedBatches] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      const [runPage, scenarioList] = await Promise.all([
-        apiClient.listRuns(0),
+      setLoading(true);
+      const [runPage, scenarioList, recordingMap] = await Promise.all([
+        apiClient.listRuns(page),
         apiClient.listScenarios(),
+        apiClient.getRecordingMap(),
       ]);
       if (cancelled) return;
       setRuns(runPage.items);
+      setPageSize(runPage.size || 20);
+      setTotal(runPage.total);
       setScenarios(scenarioList);
+      setRecordings(recordingMap);
       setLoading(false);
     }
     void load();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [page]);
 
   const scenarioNameMap = useMemo(
     () => new Map(scenarios.map((s) => [s.scenarioId, s.name])),
@@ -85,11 +127,23 @@ export function RunHistoryPage() {
     return Array.from(new Set(scoped.map((run) => run.strategy.strategyId))).sort();
   }, [runs, scenarioFilter]);
 
+  const availableRequesters = useMemo(
+    () => Array.from(new Set(runs.map((run) => run.requestedBy))).sort(),
+    [runs],
+  );
+
   const filteredRuns = useMemo(() => {
     const result = runs.filter((run) => {
       if (scenarioFilter !== 'ALL' && run.scenarioId !== scenarioFilter) return false;
       if (strategyFilter !== 'ALL' && run.strategy.strategyId !== strategyFilter) return false;
       if (stateFilter !== 'ALL' && run.state !== stateFilter) return false;
+      if (!matchesPeriod(run.createdAt, periodFilter)) return false;
+      if (requestedByFilter !== 'ALL' && run.requestedBy !== requestedByFilter) return false;
+      if (recordingFilter !== 'ALL') {
+        const isRecorded = Boolean(recordings[run.runId]?.recorded);
+        if (recordingFilter === 'RECORDED' && !isRecorded) return false;
+        if (recordingFilter === 'UNRECORDED' && isRecorded) return false;
+      }
       return true;
     });
 
@@ -116,7 +170,19 @@ export function RunHistoryPage() {
           return 0;
       }
     });
-  }, [runs, scenarioFilter, strategyFilter, stateFilter, sortBy]);
+  }, [
+    runs,
+    scenarioFilter,
+    strategyFilter,
+    stateFilter,
+    periodFilter,
+    requestedByFilter,
+    recordingFilter,
+    recordings,
+    sortBy,
+  ]);
+
+  const batchGroups = useMemo(() => groupRunsByBatch(filteredRuns), [filteredRuns]);
 
   const selectedRuns = useMemo(() => {
     const idSet = new Set(selectedIds);
@@ -152,8 +218,27 @@ export function RunHistoryPage() {
     setScenarioFilter('ALL');
     setStrategyFilter('ALL');
     setStateFilter('ALL');
+    setPeriodFilter('ALL');
+    setRequestedByFilter('ALL');
+    setRecordingFilter('ALL');
     setSortBy('latest');
   }
+
+  function toggleBatchExpand(batchId: string) {
+    setExpandedBatches((prev) => {
+      const next = new Set(prev);
+      if (next.has(batchId)) {
+        next.delete(batchId);
+      } else {
+        next.add(batchId);
+      }
+      return next;
+    });
+  }
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const rangeStart = total === 0 ? 0 : page * pageSize + 1;
+  const rangeEnd = Math.min(total, page * pageSize + runs.length);
 
   function handleCompare() {
     if (!canCompare) return;
@@ -186,8 +271,8 @@ export function RunHistoryPage() {
         </div>
 
         <div className="text-right text-xs text-slate-400">
-          전체 <span className="font-mono text-sm font-semibold text-white">{runs.length}</span>건 ·
-          표시 중{' '}
+          전체 <span className="font-mono text-sm font-semibold text-white">{total}</span>건 · 현재
+          페이지 표시{' '}
           <span className="font-mono text-sm font-semibold text-indigo-300">
             {filteredRuns.length}
           </span>
@@ -197,7 +282,7 @@ export function RunHistoryPage() {
 
       {/* Filters & Sort */}
       <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="space-y-1 text-xs text-slate-400">
             <span className="flex items-center gap-1 font-medium">
               <Filter className="h-3.5 w-3.5" />
@@ -244,6 +329,52 @@ export function RunHistoryPage() {
               {RUN_STATES.map((st) => (
                 <option key={st.value} value={st.value}>
                   {st.label} ({st.value})
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="space-y-1 text-xs text-slate-400">
+            <span className="font-medium">기간</span>
+            <select
+              value={periodFilter}
+              onChange={(e) => setPeriodFilter(e.target.value as PeriodFilter)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none"
+            >
+              {PERIOD_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="space-y-1 text-xs text-slate-400">
+            <span className="font-medium">실행자</span>
+            <select
+              value={requestedByFilter}
+              onChange={(e) => setRequestedByFilter(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="ALL">전체 실행자</option>
+              {availableRequesters.map((requester) => (
+                <option key={requester} value={requester}>
+                  {requester}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="space-y-1 text-xs text-slate-400">
+            <span className="font-medium">녹화 여부</span>
+            <select
+              value={recordingFilter}
+              onChange={(e) => setRecordingFilter(e.target.value as RecordingFilter)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none"
+            >
+              {RECORDING_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
                 </option>
               ))}
             </select>
@@ -359,82 +490,151 @@ export function RunHistoryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">
-              {filteredRuns.map((run) => {
-                const isSelected = selectedIds.includes(run.runId);
-                const disableCheckbox = !isSelected && selectedIds.length >= 4;
-                const isLive =
-                  run.state === 'QUEUED' ||
-                  run.state === 'PREPARING' ||
-                  run.state === 'RUNNING' ||
-                  run.state === 'VERIFYING';
+              {batchGroups.flatMap((group) => {
+                const isExpanded = expandedBatches.has(group.batchId);
+                const rowsToRender = group.isBatch
+                  ? isExpanded
+                    ? [group.runs[0], ...group.runs.slice(1)]
+                    : [group.runs[0]]
+                  : group.runs;
 
-                return (
-                  <tr
-                    key={run.runId}
-                    className={`transition hover:bg-slate-800/40 ${
-                      isSelected ? 'bg-indigo-500/10' : ''
-                    }`}
-                  >
-                    <td className="px-4 py-3 text-center">
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        disabled={disableCheckbox}
-                        onChange={() => toggleSelect(run.runId)}
-                        aria-label={`${run.scenarioId} ${run.strategy.strategyId} 선택`}
-                        className="h-4 w-4 cursor-pointer rounded border-slate-600 bg-slate-900 text-indigo-500 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
-                      />
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <RunStateBadge state={run.state} />
-                        {run.state === 'QUEUED' && run.queuePosition !== undefined && (
-                          <span className="text-xs text-slate-500">#{run.queuePosition}</span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Link
-                        to={isLive ? `/runs/${run.runId}/monitor` : `/runs/${run.runId}`}
-                        className="group block"
-                      >
-                        <span className="font-medium text-slate-100 group-hover:text-indigo-300">
-                          {scenarioNameMap.get(run.scenarioId) ?? run.scenarioId}
-                        </span>
-                        <span className="ml-2 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-xs text-slate-400">
-                          {run.strategy.strategyId}
-                        </span>
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-200">
-                      {formatNumber(run.summary?.avgSuccessTps)}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-200">
-                      {run.summary?.latencyMillis?.p99 !== undefined
-                        ? `${run.summary.latencyMillis.p99} ms`
-                        : '-'}
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-200">
-                      {formatPercent(run.summary?.errorRate)}
-                    </td>
-                    <td className="px-4 py-3 text-slate-400">{run.requestedBy}</td>
-                    <td className="px-4 py-3 text-right text-xs tabular-nums text-slate-400">
-                      {formatTime(run.createdAt)}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <Link
-                        to={`/runs/${run.runId}`}
-                        className="text-xs font-medium text-indigo-400 transition hover:text-indigo-300"
-                      >
-                        결과 보기
-                      </Link>
-                    </td>
-                  </tr>
-                );
+                return rowsToRender.map((run, idx) => {
+                  const isChildRow = group.isBatch && idx > 0;
+                  const isSelected = selectedIds.includes(run.runId);
+                  const disableCheckbox = !isSelected && selectedIds.length >= 4;
+                  const isLive =
+                    run.state === 'QUEUED' ||
+                    run.state === 'PREPARING' ||
+                    run.state === 'RUNNING' ||
+                    run.state === 'VERIFYING';
+                  const isRecorded = Boolean(recordings[run.runId]?.recorded);
+
+                  return (
+                    <tr
+                      key={run.runId}
+                      className={`transition hover:bg-slate-800/40 ${
+                        isSelected ? 'bg-indigo-500/10' : ''
+                      } ${isChildRow ? 'bg-slate-950/50' : ''}`}
+                    >
+                      <td className="px-4 py-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          disabled={disableCheckbox}
+                          onChange={() => toggleSelect(run.runId)}
+                          aria-label={`${run.scenarioId} ${run.strategy.strategyId} 선택`}
+                          className="h-4 w-4 cursor-pointer rounded border-slate-600 bg-slate-900 text-indigo-500 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
+                        />
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          <RunStateBadge state={run.state} />
+                          {run.state === 'QUEUED' && run.queuePosition !== undefined && (
+                            <span className="text-xs text-slate-500">#{run.queuePosition}</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className={`px-4 py-3 ${isChildRow ? 'pl-8' : ''}`}>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {group.isBatch && idx === 0 && (
+                            <button
+                              type="button"
+                              onClick={() => toggleBatchExpand(group.batchId)}
+                              className="inline-flex items-center gap-1 rounded border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 text-[11px] font-medium text-indigo-300 transition hover:bg-indigo-500/20"
+                            >
+                              {isExpanded ? (
+                                <ChevronDown className="h-3 w-3" />
+                              ) : (
+                                <ChevronRight className="h-3 w-3" />
+                              )}
+                              반복 {group.runs.length}회
+                            </button>
+                          )}
+                          {isChildRow && (
+                            <span className="font-mono text-xs text-slate-500">
+                              #{(run.batchIndex ?? idx) + 1}
+                            </span>
+                          )}
+                          <Link
+                            to={isLive ? `/runs/${run.runId}/monitor` : `/runs/${run.runId}`}
+                            className="group inline-flex items-center gap-2"
+                          >
+                            <span className="font-medium text-slate-100 group-hover:text-indigo-300">
+                              {scenarioNameMap.get(run.scenarioId) ?? run.scenarioId}
+                            </span>
+                            <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-xs text-slate-400">
+                              {run.strategy.strategyId}
+                            </span>
+                          </Link>
+                          {isRecorded && (
+                            <span className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[11px] text-amber-300">
+                              <Film className="h-3 w-3" />
+                              녹화
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-200">
+                        {formatNumber(run.summary?.avgSuccessTps)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-200">
+                        {run.summary?.latencyMillis?.p99 !== undefined
+                          ? `${run.summary.latencyMillis.p99} ms`
+                          : '-'}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-200">
+                        {formatPercent(run.summary?.errorRate)}
+                      </td>
+                      <td className="px-4 py-3 text-slate-400">{run.requestedBy}</td>
+                      <td className="px-4 py-3 text-right text-xs tabular-nums text-slate-400">
+                        {formatTime(run.createdAt)}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Link
+                          to={`/runs/${run.runId}`}
+                          className="text-xs font-medium text-indigo-400 transition hover:text-indigo-300"
+                        >
+                          결과 보기
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                });
               })}
             </tbody>
           </table>
         )}
+      </section>
+
+      {/* Pagination */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-3 text-xs text-slate-400">
+        <span>
+          총 <span className="font-mono text-slate-200">{total}</span>건 중{' '}
+          <span className="font-mono text-slate-200">
+            {rangeStart}~{rangeEnd}
+          </span>
+          표시 (페이지 {page + 1} / {totalPages})
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={page <= 0}
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 py-1.5 font-medium text-slate-200 transition hover:border-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+            이전
+          </button>
+          <button
+            type="button"
+            disabled={page + 1 >= totalPages}
+            onClick={() => setPage((p) => p + 1)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 py-1.5 font-medium text-slate-200 transition hover:border-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            다음
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </section>
     </div>
   );
