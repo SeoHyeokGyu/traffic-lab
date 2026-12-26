@@ -95,21 +95,17 @@ public class InMemoryBatchIntakeStrategy implements IntakeStrategy {
           persistBatch(batch);
         }
       } catch (InterruptedException e) {
-        if (!running.get()) {
-          Thread.currentThread().interrupt();
-          break;
-        }
+        Thread.currentThread().interrupt();
+        break;
       }
     }
   }
 
   private void drainAll() {
-    while (!queue.isEmpty()) {
-      List<SubscriptionOrder> batch = new ArrayList<>(batchSize);
-      queue.drainTo(batch, batchSize);
-      if (!batch.isEmpty()) {
-        persistBatch(batch);
-      }
+    List<SubscriptionOrder> batch = new ArrayList<>(batchSize);
+    while (queue.drainTo(batch, batchSize) > 0) {
+      persistBatch(List.copyOf(batch));
+      batch.clear();
     }
   }
 
@@ -119,9 +115,6 @@ public class InMemoryBatchIntakeStrategy implements IntakeStrategy {
     for (SubscriptionOrder order : batch) {
       metrics.recordConfirmationLatency(order.runId(), Duration.between(order.receivedAt(), now));
     }
-    UUID runId = activeRunId;
-    if (runId != null) {
-      metrics.updatePendingCount(runId, queue.size());
-    }
+    metrics.updatePendingCount(batch.getFirst().runId(), queue.size());
   }
 }

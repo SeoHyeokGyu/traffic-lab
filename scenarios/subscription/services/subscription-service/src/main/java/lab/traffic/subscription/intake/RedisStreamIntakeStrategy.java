@@ -12,8 +12,8 @@ import lab.traffic.subscription.domain.ActiveRunContext;
 import lab.traffic.subscription.domain.SubscriptionOrder;
 import lab.traffic.subscription.metrics.SubscriptionMetrics;
 import lab.traffic.subscription.persistence.SubscriptionRepository;
-import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.connection.stream.Consumer;
 import org.springframework.data.redis.connection.stream.MapRecord;
 import org.springframework.data.redis.connection.stream.ReadOffset;
@@ -27,7 +27,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** P1 전략: Redis Streams 에 적재 후 응답하고, 컨슈머 그룹이 배치로 DB 에 저장한다. */
 @Component
-@RequiredArgsConstructor
 public class RedisStreamIntakeStrategy implements IntakeStrategy {
 
   private static final String GROUP_NAME = "subscription-intake";
@@ -37,12 +36,31 @@ public class RedisStreamIntakeStrategy implements IntakeStrategy {
   private final ObjectProvider<StringRedisTemplate> redisTemplateProvider;
   private final SubscriptionRepository subscriptionRepository;
   private final SubscriptionMetrics metrics;
+  private final Duration flushTimeout;
 
   private final AtomicBoolean running = new AtomicBoolean(false);
   private final AtomicLong inFlight = new AtomicLong();
-  private volatile UUID activeRunId;
   private volatile int batchSize = 100;
   private volatile Thread worker;
+
+  @Autowired
+  public RedisStreamIntakeStrategy(
+      ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+      SubscriptionRepository subscriptionRepository,
+      SubscriptionMetrics metrics) {
+    this(redisTemplateProvider, subscriptionRepository, metrics, Duration.ofSeconds(60));
+  }
+
+  RedisStreamIntakeStrategy(
+      ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+      SubscriptionRepository subscriptionRepository,
+      SubscriptionMetrics metrics,
+      Duration flushTimeout) {
+    this.redisTemplateProvider = redisTemplateProvider;
+    this.subscriptionRepository = subscriptionRepository;
+    this.metrics = metrics;
+    this.flushTimeout = flushTimeout;
+  }
 
   @Override
   public String strategyId() {
@@ -56,9 +74,9 @@ public class RedisStreamIntakeStrategy implements IntakeStrategy {
     if (redis == null) {
       throw new IllegalStateException("StringRedisTemplate 이 구성되지 않았습니다.");
     }
-    this.activeRunId = context.getRunId();
+    UUID runId = context.getRunId();
     this.batchSize = Math.max(1, context.getRedisStreamBatchSize());
-    String key = streamKey(context.getRunId());
+    String key = streamKey(runId);
     try {
       redis.opsForStream().createGroup(key, ReadOffset.from("0"), GROUP_NAME);
     } catch (Exception ignored) {
@@ -67,8 +85,8 @@ public class RedisStreamIntakeStrategy implements IntakeStrategy {
     this.running.set(true);
     this.worker =
         Thread.ofVirtual()
-            .name("redis-stream-intake-" + context.getRunId())
-            .start(() -> consume(redis, key));
+            .name("redis-stream-intake-" + runId)
+            .start(() -> consume(redis, key, runId));
   }
 
   @Override
@@ -89,7 +107,7 @@ public class RedisStreamIntakeStrategy implements IntakeStrategy {
 
   @Override
   public void awaitFlush(UUID runId) {
-    long deadlineNanos = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+    long deadlineNanos = System.nanoTime() + flushTimeout.toNanos();
     while (inFlight.get() > 0 && System.nanoTime() < deadlineNanos) {
       try {
         Thread.sleep(50L);
@@ -127,10 +145,9 @@ public class RedisStreamIntakeStrategy implements IntakeStrategy {
         redis.delete(streamKey(runId));
       }
     }
-    activeRunId = null;
   }
 
-  private void consume(StringRedisTemplate redis, String key) {
+  private void consume(StringRedisTemplate redis, String key, UUID runId) {
     while (running.get()) {
       try {
         List<MapRecord<String, Object, Object>> records =
@@ -160,10 +177,7 @@ public class RedisStreamIntakeStrategy implements IntakeStrategy {
                 order.runId(), Duration.between(order.receivedAt(), now));
           }
           long remaining = inFlight.updateAndGet(current -> Math.max(0L, current - orders.size()));
-          UUID runId = activeRunId;
-          if (runId != null) {
-            metrics.updatePendingCount(runId, remaining);
-          }
+          metrics.updatePendingCount(runId, remaining);
         }
         redis.opsForStream().acknowledge(key, GROUP_NAME, ackIds.toArray(RecordId[]::new));
       } catch (Exception e) {

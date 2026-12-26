@@ -16,6 +16,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import lab.traffic.loadrunner.api.LoadScenario;
 import lab.traffic.loadrunner.api.MeasuredHttpClient;
 import lab.traffic.loadrunner.api.ScenarioRunContext;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.Accessors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -115,7 +118,7 @@ public class LoadEngine {
         Thread.ofVirtual()
             .name("load-engine-" + request.runId())
             .start(() -> executeRun(request, scenario, context, bucket, run));
-    run.setRunnerThread(runnerThread);
+    run.runnerThread().set(runnerThread);
   }
 
   public void stop(UUID runId) {
@@ -386,27 +389,14 @@ public class LoadEngine {
       long thinkTimeMillis,
       Map<String, Object> settings) {}
 
+  @Getter
+  @Accessors(fluent = true)
+  @RequiredArgsConstructor
   private static final class ActiveRun {
     private final UUID runId;
     private final AtomicBoolean stopRequested = new AtomicBoolean(false);
     private final AtomicBoolean finished = new AtomicBoolean(false);
     private final AtomicReference<Thread> runnerThread = new AtomicReference<>();
-
-    ActiveRun(UUID runId) {
-      this.runId = runId;
-    }
-
-    AtomicBoolean stopRequested() {
-      return stopRequested;
-    }
-
-    AtomicBoolean finished() {
-      return finished;
-    }
-
-    void setRunnerThread(Thread thread) {
-      runnerThread.set(thread);
-    }
 
     void requestStop() {
       stopRequested.set(true);

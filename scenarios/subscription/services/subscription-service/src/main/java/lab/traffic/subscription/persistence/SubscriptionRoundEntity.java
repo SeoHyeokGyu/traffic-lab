@@ -10,6 +10,8 @@ import jakarta.persistence.Transient;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.springframework.data.domain.Persistable;
@@ -17,6 +19,8 @@ import org.springframework.data.domain.Persistable;
 @Entity
 @Table(name = "subscription_round")
 @Getter
+@Builder(access = AccessLevel.PACKAGE)
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 class SubscriptionRoundEntity implements Persistable<UUID> {
 
@@ -46,26 +50,7 @@ class SubscriptionRoundEntity implements Persistable<UUID> {
   private OffsetDateTime createdAt;
 
   // runId 를 PK 로 직접 지정하므로 Persistable 로 신규 여부를 알려 merge() 전 SELECT 를 방지한다.
-  @Transient private boolean isNew = true;
-
-  SubscriptionRoundEntity(
-      UUID runId,
-      long totalShares,
-      long maxSharesPerUser,
-      long sharePrice,
-      OffsetDateTime deadlineAt,
-      String intakeStrategy,
-      String allocationStrategy,
-      OffsetDateTime createdAt) {
-    this.runId = runId;
-    this.totalShares = totalShares;
-    this.maxSharesPerUser = maxSharesPerUser;
-    this.sharePrice = sharePrice;
-    this.deadlineAt = deadlineAt;
-    this.intakeStrategy = intakeStrategy;
-    this.allocationStrategy = allocationStrategy;
-    this.createdAt = createdAt;
-  }
+  @Transient @Builder.Default private boolean isNew = true;
 
   @Override
   public UUID getId() {

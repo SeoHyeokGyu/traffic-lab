@@ -11,6 +11,8 @@ import java.util.Random;
 import java.util.UUID;
 import lab.traffic.subscription.domain.AllocationRecord;
 import lab.traffic.subscription.domain.SubscriptionOrder;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * 균등 배정 + {@code runId} 시드 추첨 + 환불액 계산기.
@@ -18,9 +20,8 @@ import lab.traffic.subscription.domain.SubscriptionOrder;
  * <p>총 청약 수량이 공모 수량 이하이면 요청 수량을 전량 배정한다. 초과하면 각 청약자 한도(요청 수량) 안에서 균등하게 채우고, 남은 잔여 수량은 {@code runId}
  * 를 시드로 셔플해 1주씩 추첨 배정한다.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class EqualAllocationCalculator {
-
-  private EqualAllocationCalculator() {}
 
   static List<AllocationRecord> calculate(
       UUID runId, long totalShares, long sharePrice, List<SubscriptionOrder> rawOrders) {
@@ -62,15 +63,9 @@ final class EqualAllocationCalculator {
     if (remainingShares > 0 && !candidates.isEmpty()) {
       long seed = runId.getMostSignificantBits() ^ runId.getLeastSignificantBits();
       Collections.shuffle(candidates, new Random(seed));
-      for (SubscriptionOrder order : candidates) {
-        if (remainingShares == 0) {
-          break;
-        }
-        long current = allocated.get(order.subscriptionId());
-        if (current < order.quantity()) {
-          allocated.put(order.subscriptionId(), current + 1);
-          remainingShares--;
-        }
+      for (int i = 0; i < remainingShares; i++) {
+        SubscriptionOrder order = candidates.get(i);
+        allocated.merge(order.subscriptionId(), 1L, Long::sum);
       }
     }
 

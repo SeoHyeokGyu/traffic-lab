@@ -9,21 +9,36 @@ import java.util.concurrent.atomic.AtomicLong;
 import lab.traffic.subscription.domain.SubscriptionOrder;
 import lab.traffic.subscription.metrics.SubscriptionMetrics;
 import lab.traffic.subscription.persistence.SubscriptionRepository;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Kafka 토픽에서 청약 접수를 배치로 읽어 DB 에 멱등 저장하는 컨슈머. */
 @Component
-@RequiredArgsConstructor
 public class KafkaSubscriptionConsumer {
 
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
   private final SubscriptionRepository subscriptionRepository;
   private final SubscriptionMetrics metrics;
+  private final Duration flushTimeout;
   private final AtomicLong inFlight = new AtomicLong();
+
+  @Autowired
+  public KafkaSubscriptionConsumer(
+      SubscriptionRepository subscriptionRepository, SubscriptionMetrics metrics) {
+    this(subscriptionRepository, metrics, Duration.ofSeconds(60));
+  }
+
+  KafkaSubscriptionConsumer(
+      SubscriptionRepository subscriptionRepository,
+      SubscriptionMetrics metrics,
+      Duration flushTimeout) {
+    this.subscriptionRepository = subscriptionRepository;
+    this.metrics = metrics;
+    this.flushTimeout = flushTimeout;
+  }
 
   void trackPublished(UUID runId) {
     long count = inFlight.incrementAndGet();
@@ -58,7 +73,7 @@ public class KafkaSubscriptionConsumer {
   }
 
   public void awaitFlush(UUID runId) {
-    long deadlineNanos = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+    long deadlineNanos = System.nanoTime() + flushTimeout.toNanos();
     while (inFlight.get() > 0 && System.nanoTime() < deadlineNanos) {
       try {
         Thread.sleep(50L);

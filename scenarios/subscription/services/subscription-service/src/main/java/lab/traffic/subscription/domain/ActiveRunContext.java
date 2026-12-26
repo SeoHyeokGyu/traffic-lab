@@ -6,9 +6,11 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 /** 현재 실행 중인 청약 실험 컨텍스트. */
 @Getter
+@RequiredArgsConstructor
 public class ActiveRunContext {
 
   private final UUID runId;
@@ -27,37 +29,6 @@ public class ActiveRunContext {
   private final int allocationPartitions;
   private final AtomicLong acceptedCount = new AtomicLong();
   private final Set<String> claimedUsers = ConcurrentHashMap.newKeySet();
-
-  public ActiveRunContext(
-      UUID runId,
-      String intakeStrategyId,
-      String allocationStrategyId,
-      long totalShares,
-      long maxSharesPerUser,
-      long sharePrice,
-      OffsetDateTime deadlineAt,
-      long afterDeadlineSeconds,
-      int kafkaConsumerCount,
-      int kafkaBatchSize,
-      int inMemoryBatchSize,
-      long inMemoryFlushIntervalMillis,
-      int redisStreamBatchSize,
-      int allocationPartitions) {
-    this.runId = runId;
-    this.intakeStrategyId = intakeStrategyId;
-    this.allocationStrategyId = allocationStrategyId;
-    this.totalShares = totalShares;
-    this.maxSharesPerUser = maxSharesPerUser;
-    this.sharePrice = sharePrice;
-    this.deadlineAt = deadlineAt;
-    this.afterDeadlineSeconds = afterDeadlineSeconds;
-    this.kafkaConsumerCount = kafkaConsumerCount;
-    this.kafkaBatchSize = kafkaBatchSize;
-    this.inMemoryBatchSize = inMemoryBatchSize;
-    this.inMemoryFlushIntervalMillis = inMemoryFlushIntervalMillis;
-    this.redisStreamBatchSize = redisStreamBatchSize;
-    this.allocationPartitions = allocationPartitions;
-  }
 
   public boolean tryClaimUser(String userId) {
     return claimedUsers.add(userId);
