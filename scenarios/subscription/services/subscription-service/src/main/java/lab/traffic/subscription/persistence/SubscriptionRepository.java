@@ -47,28 +47,30 @@ public class SubscriptionRepository {
   @Transactional
   public void createRound(ActiveRunContext context) {
     roundJpaRepository.save(
-        new SubscriptionRoundEntity(
-            context.getRunId(),
-            context.getTotalShares(),
-            context.getMaxSharesPerUser(),
-            context.getSharePrice(),
-            context.getDeadlineAt(),
-            context.getIntakeStrategyId(),
-            context.getAllocationStrategyId(),
-            OffsetDateTime.now()));
+        SubscriptionRoundEntity.builder()
+            .runId(context.getRunId())
+            .totalShares(context.getTotalShares())
+            .maxSharesPerUser(context.getMaxSharesPerUser())
+            .sharePrice(context.getSharePrice())
+            .deadlineAt(context.getDeadlineAt())
+            .intakeStrategy(context.getIntakeStrategyId())
+            .allocationStrategy(context.getAllocationStrategyId())
+            .createdAt(OffsetDateTime.now())
+            .build());
   }
 
   @Transactional
   public void save(SubscriptionOrder order) {
     orderJpaRepository.save(
-        new SubscriptionOrderEntity(
-            order.subscriptionId(),
-            order.runId(),
-            order.userId(),
-            order.quantity(),
-            order.depositAmount(),
-            order.receivedAt(),
-            OffsetDateTime.now()));
+        SubscriptionOrderEntity.builder()
+            .subscriptionId(order.subscriptionId())
+            .runId(order.runId())
+            .userId(order.userId())
+            .quantity(order.quantity())
+            .depositAmount(order.depositAmount())
+            .receivedAt(order.receivedAt())
+            .persistedAt(OffsetDateTime.now())
+            .build());
   }
 
   @Transactional

@@ -11,7 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * 5.2 정합성 검증 4종(유실 0, 중복 0, 마감 후 접수 0, 배정 합계 일치)을 실행한다.
+ * 5.2 정합성 검증 7종(유실 0, 중복 0, 마감 후 접수 0, 배정 합계 일치, 배정≤청약, 환불+배정=증거금, 미배정 0)을 실행한다.
  *
  * <p>계약(contract.yaml) 상 불일치 예시는 최대 100건까지만 반환하고 초과 여부는 {@code mismatchesTruncated} 로 표시한다.
  */
@@ -33,6 +33,10 @@ class SubscriptionVerifier {
     long requestedSum = verificationQueryRepository.sumRequestedQuantity(runId);
     long expectedAllocated = Math.min(context.getTotalShares(), requestedSum);
     long actualAllocated = verificationQueryRepository.sumAllocatedShares(runId);
+    long allocatedExceeding = verificationQueryRepository.countAllocatedExceedingRequested(runId);
+    long refundDepositMismatches =
+        verificationQueryRepository.countRefundDepositMismatches(runId, context.getSharePrice());
+    long unallocatedCount = verificationQueryRepository.countUnallocatedSubscriptions(runId);
 
     List<Mismatch> mismatches = new ArrayList<>();
     boolean truncated = false;
@@ -54,28 +58,66 @@ class SubscriptionVerifier {
 
     boolean noAfterDeadline = afterDeadline == 0;
     if (!noAfterDeadline) {
-      List<String> samples =
-          verificationQueryRepository.findAfterDeadlineSamples(
-              runId, context.getDeadlineAt(), MAX_MISMATCHES);
-      for (String sample : samples) {
-        if (mismatches.size() >= MAX_MISMATCHES) {
-          truncated = true;
-          break;
-        }
-        mismatches.add(new Mismatch("noAfterDeadlineAccepted", "마감 후 접수: " + sample));
-      }
-      if (afterDeadline > samples.size()) {
-        truncated = true;
-      }
+      truncated |=
+          appendSamples(
+              mismatches,
+              "noAfterDeadlineAccepted",
+              "마감 후 접수: ",
+              afterDeadline,
+              remaining ->
+                  verificationQueryRepository.findAfterDeadlineSamples(
+                      runId, context.getDeadlineAt(), remaining));
     }
 
     long allocationDiff = Math.abs(expectedAllocated - actualAllocated);
     boolean allocationMatches = allocationDiff == 0;
-    if (!allocationMatches && mismatches.size() < MAX_MISMATCHES) {
-      mismatches.add(
-          new Mismatch(
-              "allocationSumMatches",
-              "기대 배정 합계(" + expectedAllocated + ")와 실제 배정 합계(" + actualAllocated + ")가 다릅니다."));
+    if (!allocationMatches) {
+      if (mismatches.size() < MAX_MISMATCHES) {
+        mismatches.add(
+            new Mismatch(
+                "allocationSumMatches",
+                "기대 배정 합계(" + expectedAllocated + ")와 실제 배정 합계(" + actualAllocated + ")가 다릅니다."));
+      } else {
+        truncated = true;
+      }
+    }
+
+    boolean allocatedWithinRequested = allocatedExceeding == 0;
+    if (!allocatedWithinRequested) {
+      truncated |=
+          appendSamples(
+              mismatches,
+              "allocatedNotExceedRequested",
+              "청약 수량 초과 배정: ",
+              allocatedExceeding,
+              remaining ->
+                  verificationQueryRepository.findAllocatedExceedingRequestedSamples(
+                      runId, remaining));
+    }
+
+    boolean refundMatchesDeposit = refundDepositMismatches == 0;
+    if (!refundMatchesDeposit) {
+      truncated |=
+          appendSamples(
+              mismatches,
+              "refundAndAllocatedEqualsDeposit",
+              "환불+배정 금액과 증거금 불일치: ",
+              refundDepositMismatches,
+              remaining ->
+                  verificationQueryRepository.findRefundDepositMismatchSamples(
+                      runId, context.getSharePrice(), remaining));
+    }
+
+    boolean allAllocated = unallocatedCount == 0;
+    if (!allAllocated) {
+      truncated |=
+          appendSamples(
+              mismatches,
+              "noUnallocatedSubscriptions",
+              "배정/환불 미계산 청약: ",
+              unallocatedCount,
+              remaining ->
+                  verificationQueryRepository.findUnallocatedSubscriptionSamples(runId, remaining));
     }
 
     List<VerificationCheckResult> checks =
@@ -94,10 +136,53 @@ class SubscriptionVerifier {
             new VerificationCheckResult(
                     "allocationSumMatches", allocationMatches, toCount(allocationDiff))
                 .expected(String.valueOf(expectedAllocated))
-                .actual(String.valueOf(actualAllocated)));
+                .actual(String.valueOf(actualAllocated)),
+            new VerificationCheckResult(
+                    "allocatedNotExceedRequested",
+                    allocatedWithinRequested,
+                    toCount(allocatedExceeding))
+                .expected("0")
+                .actual(String.valueOf(allocatedExceeding)),
+            new VerificationCheckResult(
+                    "refundAndAllocatedEqualsDeposit",
+                    refundMatchesDeposit,
+                    toCount(refundDepositMismatches))
+                .expected("0")
+                .actual(String.valueOf(refundDepositMismatches)),
+            new VerificationCheckResult(
+                    "noUnallocatedSubscriptions", allAllocated, toCount(unallocatedCount))
+                .expected("0")
+                .actual(String.valueOf(unallocatedCount)));
 
-    boolean passed = noLoss && noDuplicates && noAfterDeadline && allocationMatches;
+    boolean passed =
+        noLoss
+            && noDuplicates
+            && noAfterDeadline
+            && allocationMatches
+            && allocatedWithinRequested
+            && refundMatchesDeposit
+            && allAllocated;
     return new VerifyResult(passed, checks, mismatches, truncated);
+  }
+
+  private boolean appendSamples(
+      List<Mismatch> mismatches,
+      String checkId,
+      String prefix,
+      long totalCount,
+      java.util.function.IntFunction<List<String>> sampleFetcher) {
+    int remaining = MAX_MISMATCHES - mismatches.size();
+    if (remaining <= 0) {
+      return true;
+    }
+    List<String> samples = sampleFetcher.apply(remaining);
+    for (String sample : samples) {
+      if (mismatches.size() >= MAX_MISMATCHES) {
+        return true;
+      }
+      mismatches.add(new Mismatch(checkId, prefix + sample));
+    }
+    return totalCount > samples.size();
   }
 
   private static int toCount(long value) {

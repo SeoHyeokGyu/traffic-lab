@@ -83,6 +83,9 @@ jobs:
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -90,7 +93,99 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
-      - run: ./gradlew build
+      - run: ./gradlew build jacocoTestReport
+      - name: Summarize JaCoCo coverage
+        run: |
+          python3 - <<'PY'
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          rows = []
+          totals = {"LINE": [0, 0], "BRANCH": [0, 0], "INSTRUCTION": [0, 0]}
+
+          for path in sorted(glob.glob("**/build/reports/jacoco/test/jacocoTestReport.xml", recursive=True)):
+              module = path.split("/build/reports/jacoco/test/jacocoTestReport.xml")[0]
+              root = ET.parse(path).getroot()
+              counts = {"LINE": [0, 0], "BRANCH": [0, 0], "INSTRUCTION": [0, 0]}
+              for counter in root.findall("./counter"):
+                  ctype = counter.attrib.get("type")
+                  if ctype in counts:
+                      covered = int(counter.attrib.get("covered", 0))
+                      missed = int(counter.attrib.get("missed", 0))
+                      counts[ctype][0] += covered
+                      counts[ctype][1] += missed
+                      totals[ctype][0] += covered
+                      totals[ctype][1] += missed
+
+              def fmt(pair):
+                  cov, mis = pair
+                  total = cov + mis
+                  if total == 0:
+                      return "-"
+                  return f"{cov * 100.0 / total:.1f}% ({cov}/{total})"
+
+              rows.append((module, fmt(counts["LINE"]), fmt(counts["BRANCH"]), fmt(counts["INSTRUCTION"])))
+
+          def fmt_total(pair):
+              cov, mis = pair
+              total = cov + mis
+              return "-" if total == 0 else f"{cov * 100.0 / total:.1f}% ({cov}/{total})"
+
+          lines = [
+              "<!-- traffic-lab-jacoco-coverage -->",
+              "### Backend Test Coverage (JaCoCo)",
+              "",
+              "| Module | Line | Branch | Instruction |",
+              "| --- | ---: | ---: | ---: |",
+          ]
+          for module, line_s, branch_s, inst_s in rows:
+              lines.append(f"| `{module}` | {line_s} | {branch_s} | {inst_s} |")
+          lines.append(
+              f"| **Total** | **{fmt_total(totals['LINE'])}** | **{fmt_total(totals['BRANCH'])}** | **{fmt_total(totals['INSTRUCTION'])}** |"
+          )
+
+          summary = "\n".join(lines) + "\n"
+          with open("/tmp/jacoco-summary.md", "w", encoding="utf-8") as f:
+              f.write(summary)
+          step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if step_summary:
+              with open(step_summary, "a", encoding="utf-8") as f:
+                  f.write(summary)
+          PY
+      - name: Comment JaCoCo coverage on PR
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('/tmp/jacoco-summary.md', 'utf8');
+            const marker = '<!-- traffic-lab-jacoco-coverage -->';
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number,
+            });
+            const existing = comments.find(
+              (c) => c.user && c.user.type === 'Bot' && c.body && c.body.includes(marker),
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner,
+                repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number,
+                body,
+              });
+            }
 
   # 계약(contract.yaml)이 바뀌어도 돈다. 생성 타입이 계약과 같은지 보고, 타입 검사로 프런트엔드가 깨지는지 본다.
   frontend:

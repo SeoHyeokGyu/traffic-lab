@@ -22,20 +22,28 @@ class ScenarioManifest {
   private static final JsonMapper MAPPER =
       JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
 
-  private final Manifest manifest = load();
+  private final Manifest manifest;
+
+  ScenarioManifest() {
+    this(RESOURCE);
+  }
+
+  ScenarioManifest(String resource) {
+    this.manifest = load(resource);
+  }
 
   Optional<Manifest> find() {
     return Optional.of(manifest);
   }
 
-  private static Manifest load() {
-    try (InputStream in = ScenarioManifest.class.getResourceAsStream(RESOURCE)) {
+  private static Manifest load(String resource) {
+    try (InputStream in = ScenarioManifest.class.getResourceAsStream(resource)) {
       if (in == null) {
-        throw new IllegalStateException("manifest 가 클래스패스에 없다: " + RESOURCE);
+        throw new IllegalStateException("manifest 가 클래스패스에 없다: " + resource);
       }
       return MAPPER.readValue(in, Manifest.class);
     } catch (IOException e) {
-      throw new UncheckedIOException("manifest 를 읽지 못했다: " + RESOURCE, e);
+      throw new UncheckedIOException("manifest 를 읽지 못했다: " + resource, e);
     }
   }
 }

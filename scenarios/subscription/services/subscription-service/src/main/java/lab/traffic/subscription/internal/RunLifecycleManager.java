@@ -135,7 +135,7 @@ public class RunLifecycleManager {
   public TaskStatus startPostprocess(UUID runId) {
     ActiveRunContext ctx = requireActiveContext(runId);
     TaskStatus existing = phaseStatuses.get(Phase.POSTPROCESS);
-    if (existing != null && runId.equals(existing.getRunId())) {
+    if (existing != null) {
       return existing;
     }
 
@@ -175,7 +175,7 @@ public class RunLifecycleManager {
   public TaskStatus startVerify(UUID runId) {
     ActiveRunContext ctx = requireActiveContext(runId);
     TaskStatus existing = phaseStatuses.get(Phase.VERIFY);
-    if (existing != null && runId.equals(existing.getRunId())) {
+    if (existing != null) {
       return existing;
     }
 
