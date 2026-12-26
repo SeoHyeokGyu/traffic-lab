@@ -7,6 +7,8 @@
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2-brightgreen.svg)
 ![Spring Cloud](https://img.shields.io/badge/Spring%20Cloud-Gateway%20·%20Eureka%20·%20Config-6DB33F.svg)
 ![Kafka](https://img.shields.io/badge/Kafka-event--driven-black.svg)
+![Line Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/SeoHyeokGyu/traffic-lab/badges/coverage-line.json)
+![Branch Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/SeoHyeokGyu/traffic-lab/badges/coverage-branch.json)
 
 **📄 기능 상세 명세**: [docs/features.md](docs/features.md)
 
