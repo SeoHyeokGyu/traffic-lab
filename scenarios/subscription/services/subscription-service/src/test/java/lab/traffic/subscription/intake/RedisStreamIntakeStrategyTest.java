@@ -133,6 +133,7 @@ class RedisStreamIntakeStrategyTest {
             .withStreamKey("subscription:orders:" + runId)
             .withId(RecordId.of("2-0"));
 
+    CountDownLatch acceptedLatch = new CountDownLatch(1);
     CountDownLatch emptyReadLatch = new CountDownLatch(1);
     AtomicInteger reads = new AtomicInteger();
     when(streamOps.read(any(Consumer.class), any(StreamReadOptions.class), any(StreamOffset.class)))
@@ -143,6 +144,8 @@ class RedisStreamIntakeStrategyTest {
                 return null;
               }
               if (n == 2) {
+                // accept()가 inFlight를 1로 증가시킨 뒤에 validRecord를 소비하도록 보장
+                acceptedLatch.await(2, TimeUnit.SECONDS);
                 return List.of(validRecord);
               }
               if (n == 3) {
@@ -153,6 +156,13 @@ class RedisStreamIntakeStrategyTest {
               }
               if (n == 5) {
                 emptyReadLatch.countDown();
+                return List.of();
+              }
+              // reset() 호출 전까지 Mockito 목을 tight-spin하지 않도록 대기
+              try {
+                Thread.sleep(10);
+              } catch (InterruptedException ignored) {
+                // reset() 인터럽트 시 while (running.get()) == false 분기를 타도록 정상 반환
               }
               return List.of();
             });
@@ -176,6 +186,7 @@ class RedisStreamIntakeStrategyTest {
 
     strategy.start(context);
     strategy.accept(order);
+    acceptedLatch.countDown();
     strategy.awaitFlush(runId);
     assertThat(emptyReadLatch.await(2, TimeUnit.SECONDS)).isTrue();
 
