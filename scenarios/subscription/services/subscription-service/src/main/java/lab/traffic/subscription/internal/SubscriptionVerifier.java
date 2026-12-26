@@ -23,6 +23,7 @@ class SubscriptionVerifier {
 
   private final VerificationQueryRepository verificationQueryRepository;
 
+  /** 7종 불변식을 순서대로 검증하고 불일치 예시(최대 100건)를 수집한다. */
   VerifyResult verify(ActiveRunContext context) {
     var runId = context.getRunId();
     long acceptedResponses = context.acceptedCount();
@@ -165,6 +166,7 @@ class SubscriptionVerifier {
     return new VerifyResult(passed, checks, mismatches, truncated);
   }
 
+  /** 남은 슬롯(MAX_MISMATCHES) 안에서 불일치 샘플을 채우고 초과 여부를 반환한다. */
   private boolean appendSamples(
       List<Mismatch> mismatches,
       String checkId,

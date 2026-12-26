@@ -44,6 +44,7 @@ public class SubscriptionRepository {
   private final JdbcClient jdbcClient;
   private final JdbcTemplate jdbcTemplate;
 
+  /** 실험 시작 시 공모주 회차 메타데이터를 저장한다. */
   @Transactional
   public void createRound(ActiveRunContext context) {
     roundJpaRepository.save(
@@ -59,6 +60,7 @@ public class SubscriptionRepository {
             .build());
   }
 
+  /** 단건 접수(direct-db) 전략에서 청약 1건을 즉시 저장한다. */
   @Transactional
   public void save(SubscriptionOrder order) {
     orderJpaRepository.save(
@@ -73,6 +75,7 @@ public class SubscriptionRepository {
             .build());
   }
 
+  /** 비동기 버퍼 전략에서 모은 청약 목록을 ON CONFLICT DO NOTHING 으로 멱등 배치 저장한다. */
   @Transactional
   public void saveBatch(List<SubscriptionOrder> orders) {
     if (orders.isEmpty()) {
@@ -94,6 +97,7 @@ public class SubscriptionRepository {
         });
   }
 
+  /** 마감 후 배정 배치 계산을 위해 해당 runId 의 전체 청약 목록을 조회한다. */
   public List<SubscriptionOrder> findOrdersByRunId(UUID runId) {
     return jdbcClient
         .sql(
@@ -116,6 +120,7 @@ public class SubscriptionRepository {
         .list();
   }
 
+  /** 배정 및 환불액 계산 결과를 배치 INSERT 로 저장한다. */
   @Transactional
   public void saveAllocationsBatch(List<AllocationRecord> allocations) {
     if (allocations.isEmpty()) {
@@ -137,6 +142,7 @@ public class SubscriptionRepository {
         });
   }
 
+  /** 실험 종료·초기화 시 해당 runId 의 배정·청약·회차 데이터를 역순으로 삭제한다. */
   @Transactional
   public void deleteByRunId(UUID runId) {
     jdbcClient

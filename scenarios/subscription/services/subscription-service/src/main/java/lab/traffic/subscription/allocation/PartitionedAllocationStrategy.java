@@ -31,6 +31,7 @@ public class PartitionedAllocationStrategy implements AllocationStrategy {
     return "partitioned-batch";
   }
 
+  /** 청약자 목록을 지정된 파티션 수로 나누어 가상 스레드에서 병렬로 배정 결과를 저장한다. */
   @Override
   public AllocationSummary allocate(ActiveRunContext context, DoubleConsumer progressCallback) {
     long startNanos = System.nanoTime();
@@ -42,6 +43,7 @@ public class PartitionedAllocationStrategy implements AllocationStrategy {
       return new AllocationSummary(context.getRunId(), 0L, 0L, 0L);
     }
 
+    // 배정 수량 계산(추첨 포함)은 전체 청약자 기준 결정론적으로 1회 수행하고, DB 저장을 파티션별로 병렬화한다.
     List<AllocationRecord> records =
         EqualAllocationCalculator.calculate(
             context.getRunId(), context.getTotalShares(), context.getSharePrice(), orders);
