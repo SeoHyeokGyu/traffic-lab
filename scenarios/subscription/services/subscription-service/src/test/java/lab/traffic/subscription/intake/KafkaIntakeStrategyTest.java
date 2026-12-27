@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -13,6 +14,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import lab.traffic.subscription.domain.ActiveRunContext;
 import lab.traffic.subscription.domain.SubscriptionOrder;
 import lab.traffic.subscription.metrics.SubscriptionMetrics;
 import lab.traffic.subscription.persistence.SubscriptionRepository;
@@ -62,6 +64,22 @@ class KafkaIntakeStrategyTest {
         .thenReturn(CompletableFuture.completedFuture(mock(SendResult.class)));
 
     UUID runId = UUID.randomUUID();
+    strategy.start(
+        new ActiveRunContext(
+            runId,
+            "kafka",
+            "single-batch",
+            1000L,
+            10L,
+            10_000L,
+            OffsetDateTime.now().plusSeconds(60),
+            10L,
+            3,
+            100,
+            100,
+            100L,
+            100,
+            4));
     SubscriptionOrder order = sampleOrder(runId);
 
     strategy.accept(order);
@@ -79,6 +97,10 @@ class KafkaIntakeStrategyTest {
     strategy.awaitFlush(runId);
     strategy.reset(runId);
     assertThat(strategy.pendingCount()).isZero();
+
+    // 리셋 이후 잔여 메시지가 도착해도 저장하지 않고 무시한다.
+    consumer.onMessages(List.of(payloadCaptor.getValue()));
+    verify(repository, org.mockito.Mockito.times(1)).saveBatch(anyList());
   }
 
   @Test
@@ -129,6 +151,35 @@ class KafkaIntakeStrategyTest {
     assertThat(strategy.pendingCount()).isZero();
   }
 
+  @Test
+  void ignoresStaleRunMessagesAndEmptyPayloads() throws Exception {
+    UUID activeRunId = UUID.randomUUID();
+    UUID staleRunId = UUID.randomUUID();
+    String stalePayload =
+        tools.jackson.databind.json.JsonMapper.builder()
+            .build()
+            .writeValueAsString(sampleOrder(staleRunId));
+
+    // 활성 실험이 없을 때(activeRunId == null) 메시지 무시
+    consumer.onMessages(List.of(stalePayload));
+    verify(repository, never()).saveBatch(anyList());
+
+    // 다른 runId 의 잔여 메시지만 있을 때(orders.isEmpty() == true) 저장하지 않음
+    consumer.start(activeRunId);
+    consumer.onMessages(List.of(stalePayload));
+    verify(repository, never()).saveBatch(anyList());
+
+    // 정상 + 잔여 메시지가 섞여 있을 때 현재 runId 건만 저장
+    String activePayload =
+        tools.jackson.databind.json.JsonMapper.builder()
+            .build()
+            .writeValueAsString(sampleOrder(activeRunId));
+    consumer.trackPublished(activeRunId);
+    consumer.onMessages(List.of(stalePayload, activePayload));
+    verify(repository).saveBatch(org.mockito.ArgumentMatchers.argThat(list -> list.size() == 1));
+    assertThat(consumer.pendingCount()).isZero();
+  }
+
   private static SubscriptionOrder sampleOrder(UUID runId) {
     return new SubscriptionOrder(
         UUID.randomUUID(), runId, "user-1", 5L, 50_000L, OffsetDateTime.now());
@@ -154,6 +205,7 @@ class KafkaIntakeStrategyTest {
             repository,
             new SubscriptionMetrics(new SimpleMeterRegistry()),
             java.time.Duration.ofSeconds(2));
+    drainingConsumer.start(runId);
     drainingConsumer.trackPublished(runId);
     SubscriptionOrder order = sampleOrder(runId);
     String payload =

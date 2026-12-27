@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import lab.traffic.subscription.domain.SubscriptionOrder;
 import lab.traffic.subscription.metrics.SubscriptionMetrics;
 import lab.traffic.subscription.persistence.SubscriptionRepository;
@@ -24,6 +25,7 @@ public class KafkaSubscriptionConsumer {
   private final SubscriptionMetrics metrics;
   private final Duration flushTimeout;
   private final AtomicLong inFlight = new AtomicLong();
+  private final AtomicReference<UUID> activeRunId = new AtomicReference<>();
 
   @Autowired
   public KafkaSubscriptionConsumer(
@@ -38,6 +40,13 @@ public class KafkaSubscriptionConsumer {
     this.subscriptionRepository = subscriptionRepository;
     this.metrics = metrics;
     this.flushTimeout = flushTimeout;
+  }
+
+  /** 새 실험 시작 시 현재 활성 runId 를 등록하고 미저장 건수를 초기화한다. */
+  void start(UUID runId) {
+    activeRunId.set(runId);
+    inFlight.set(0L);
+    metrics.updatePendingCount(runId, 0L);
   }
 
   /** 브로커 발행 직후 미저장(in-flight) 건수를 증가시킨다. */
@@ -58,12 +67,19 @@ public class KafkaSubscriptionConsumer {
       groupId = "subscription-intake",
       batch = "true")
   public void onMessages(List<String> payloads) {
-    if (payloads == null || payloads.isEmpty()) {
+    UUID current = activeRunId.get();
+    if (payloads == null || payloads.isEmpty() || current == null) {
       return;
     }
     List<SubscriptionOrder> orders = new ArrayList<>(payloads.size());
     for (String payload : payloads) {
-      orders.add(MAPPER.readValue(payload, SubscriptionOrder.class));
+      SubscriptionOrder order = MAPPER.readValue(payload, SubscriptionOrder.class);
+      if (current.equals(order.runId())) {
+        orders.add(order);
+      }
+    }
+    if (orders.isEmpty()) {
+      return;
     }
     subscriptionRepository.saveBatch(orders);
 
@@ -71,8 +87,9 @@ public class KafkaSubscriptionConsumer {
     for (SubscriptionOrder order : orders) {
       metrics.recordConfirmationLatency(order.runId(), Duration.between(order.receivedAt(), now));
     }
-    long remaining = inFlight.updateAndGet(current -> Math.max(0L, current - orders.size()));
-    metrics.updatePendingCount(orders.getFirst().runId(), remaining);
+    long remaining =
+        inFlight.updateAndGet(currentCount -> Math.max(0L, currentCount - orders.size()));
+    metrics.updatePendingCount(current, remaining);
   }
 
   /** 발행된 메시지가 모두 DB 에 저장될 때까지(최대 flushTimeout) 대기한다. */
@@ -94,6 +111,7 @@ public class KafkaSubscriptionConsumer {
   }
 
   public void reset(UUID runId) {
+    activeRunId.compareAndSet(runId, null);
     inFlight.set(0L);
     if (runId != null) {
       metrics.updatePendingCount(runId, 0L);

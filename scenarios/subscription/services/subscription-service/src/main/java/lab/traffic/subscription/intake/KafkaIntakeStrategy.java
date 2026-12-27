@@ -2,6 +2,7 @@ package lab.traffic.subscription.intake;
 
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import lab.traffic.subscription.domain.ActiveRunContext;
 import lab.traffic.subscription.domain.SubscriptionOrder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
@@ -22,6 +23,11 @@ public class KafkaIntakeStrategy implements IntakeStrategy {
   @Override
   public String strategyId() {
     return "kafka";
+  }
+
+  @Override
+  public void start(ActiveRunContext context) {
+    consumer.start(context.getRunId());
   }
 
   @Override

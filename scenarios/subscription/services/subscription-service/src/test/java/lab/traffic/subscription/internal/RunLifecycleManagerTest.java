@@ -156,6 +156,11 @@ class RunLifecycleManagerTest {
     assertThat(secondReset.getRunId()).isEqualTo(firstReset.getRunId());
     awaitState(() -> manager.getReset(runId).getState(), TaskState.FAILED);
     assertThat(manager.getReset(runId).getState()).isEqualTo(TaskState.FAILED);
+
+    // reset 이 실패했더라도 단일 실험 점유는 해제되어 다음 실험이 409 CONFLICT 없이 준비 가능해야 한다.
+    UUID nextRunId = UUID.randomUUID();
+    manager.startPrepare(nextRunId, immediateDeadline);
+    awaitState(() -> manager.getPrepare(nextRunId).getState(), TaskState.SUCCEEDED);
   }
 
   @Test
