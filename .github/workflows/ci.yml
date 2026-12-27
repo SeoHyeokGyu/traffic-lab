@@ -1,9 +1,13 @@
 # 빌드 · 테스트 · 이미지 · 배포 (결정 기록 013, 014)
 # PR · main: 바뀐 경로에 맞는 테스트만 돌린다. 마지막 job `build`가 결과를 모아 항상 보고한다(필수 상태 검사).
-# main: 배포 대상 경로(백엔드 · infra · 프런트엔드 · 계약 · 이 워크플로)가 바뀌었으면 ARM 러너에서 모든 서비스 이미지를
-#   빌드해 GHCR 에 올린 뒤 서버 배포 스크립트를 부른다. 문서만 바뀐 커밋은 배포하지 않는다.
+#   백엔드는 바뀐 모듈만 테스트한다. 규칙과 비교 기준은 .github/scripts/select_tests.py 에 있고, 무엇을 왜 골랐는지 실행 요약에 적는다.
+#   PR 은 base 와, main 은 바로 앞 커밋이 아니라 그 테스트(백엔드, 프런트엔드를 따로 본다)를 통과한 마지막 main 실행의 커밋과 비교한다.
+#   그래서 어느 main 실행이든 그 커밋까지의 테스트되지 않은 변경을 모두 테스트한 뒤에만 배포한다.
+# main: 배포 대상 경로(백엔드 · infra · 프런트엔드 · 계약 · 이 워크플로와 CI 스크립트)가 바뀌었으면 ARM 러너에서 GHCR 에 없는
+#   서비스 이미지만 빌드해 올린 뒤 서버 배포 스크립트를 부른다. 문서만 바뀐 커밋은 배포하지 않는다.
 # 수동 실행(workflow_dispatch): 경로와 상관없이 모두 돌리고, main 이면 배포한다.
-# 서버는 이미지를 받기만 한다. 이미지 태그는 커밋 해시 앞 12자리다(infra/deploy/deploy.sh 의 IMAGE_TAG 와 같다).
+# 서버는 이미지를 받기만 한다. 이미지 태그는 서비스마다 그 서비스에 영향을 주는 경로가 마지막으로 바뀐 커밋의 해시 앞 12자리다.
+#   CI 와 서버가 같은 스크립트(infra/deploy/service-image-tags.sh)로 계산한다.
 name: ci
 
 on:
@@ -25,27 +29,39 @@ env:
   IMAGE_REGISTRY: ghcr.io/seohyeokgyu/traffic-lab
 
 jobs:
-  # 수동 실행이 아니면 바뀐 경로로 거른다. deploy 는 PR 이 아니고 backend · frontend 경로 중 하나가 바뀌었을 때 true 다.
-  # 바뀐 서비스만 고르지 않는다. 배포하는 커밋마다 모든 서비스 이미지가 있어야 하므로 배포할 때는 모두 빌드한다.
-  # 빌드할 이미지 목록은 Compose 에서 읽는다(build 가 있는 서비스, 모든 profile). 서비스를 Compose 에 더하면 따로 고칠 것이 없다.
+  # 무엇을 테스트할지는 tests step 이, 배포할지는 filter step 이 정한다. 둘은 비교 기준이 다르다.
+  # filter 는 수동 실행이 아니면 바뀐 경로로 거른다. deploy 는 PR 이 아니고 backend · frontend 경로 중 하나가 바뀌었을 때 true 다.
+  # 배포할 때는 서비스마다 태그를 계산해 GHCR 에 그 태그가 없는 것만 빌드한다. 앞선 실행이 빌드하지 못한 이미지도 이때 빌드한다.
+  # 서비스 목록은 Compose 에서 읽는다(build 가 있는 서비스, 모든 profile).
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
-      backend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.backend == 'true' }}
-      frontend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.frontend == 'true' }}
+      # 판정 step 이 실패해 출력이 없으면 전부 테스트한다.
+      backend: ${{ steps.tests.outputs.backend != 'false' }}
+      backend_full: ${{ steps.tests.outputs.full != 'false' }}
+      backend_tasks: ${{ steps.tests.outputs.tasks || 'build jacocoTestReport' }}
+      frontend: ${{ steps.tests.outputs.frontend != 'false' }}
       deploy: ${{ steps.deploy.outputs.deploy == 'true' }}
       images: ${{ steps.images.outputs.services }}
       tag: ${{ steps.images.outputs.tag }}
     steps:
-      # push 는 git 으로 비교하므로 저장소가 필요하다(PR 은 API 로 비교한다). 이미지 목록도 Compose 파일을 읽고 서비스별 마지막 변경 커밋을 찾는다.
+      # PR 은 base 와 합친 커밋과 그 부모만, 그 밖에는 이력을 모두 받는다. 앞선 실행의 커밋과 서비스별 마지막 변경 커밋을 찾는 데 쓴다.
       - uses: actions/checkout@v7
-        if: github.event_name != 'pull_request'
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+      - name: Test CI scripts
+        run: python3 -m unittest discover -s .github/scripts
+      - name: Select tests
+        id: tests
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/select_tests.py
       - uses: dorny/paths-filter@v4
         id: filter
         if: github.event_name != 'workflow_dispatch'
@@ -116,12 +132,17 @@ jobs:
           distribution: temurin
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
-      - run: ./gradlew build jacocoTestReport
+      - name: Build and test selected modules
+        env:
+          TASKS: ${{ needs.changes.outputs.backend_tasks }}
+        run: ./gradlew $TASKS
       # 커버리지 보고가 실패해도 테스트 결과와 배포에는 영향이 없다. 수치가 없으면 아래 두 job 이 실패해 드러난다.
       - name: Summarize JaCoCo coverage
         continue-on-error: true
         timeout-minutes: 2
-        run: python3 .github/scripts/coverage_report.py "$RUNNER_TEMP/coverage"
+        env:
+          SCOPE: ${{ needs.changes.outputs.backend_full == 'true' && 'full' || 'partial' }}
+        run: python3 .github/scripts/coverage_report.py "$RUNNER_TEMP/coverage" "$SCOPE"
       - uses: actions/upload-artifact@v7
         continue-on-error: true
         timeout-minutes: 2
@@ -134,9 +155,12 @@ jobs:
 
   # 아래 두 job 은 쓰기 권한을 갖는다. PR 의 코드를 checkout 하거나 실행하지 않고, artifact 는 형식을 확인한 값만 쓴다.
   # build 의 needs 에 넣지 않는다. 배지나 댓글이 실패해도 배포를 막지 않는다.
+  # 배지는 전체 커버리지라 모든 모듈을 테스트했을 때만 갱신한다.
   badges:
-    needs: backend
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [changes, backend]
+    if: >-
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.backend_full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -161,7 +185,7 @@ jobs:
         run: python3 .github/scripts/update_badges.py "$RUNNER_TEMP/coverage"
 
   coverage-comment:
-    needs: backend
+    needs: [changes, backend]
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -173,6 +197,8 @@ jobs:
           name: coverage
           path: ${{ runner.temp }}/coverage
       - uses: actions/github-script@v9
+        env:
+          FULL: ${{ needs.changes.outputs.backend_full }}
         with:
           script: |
             const fs = require('fs');
@@ -190,6 +216,7 @@ jobs:
               return all === 0 ? '-' : `${((covered * 100) / all).toFixed(1)}% (${covered}/${all})`;
             };
             const total = (t) => [0, 1].map((i) => modules.reduce((sum, m) => sum + m[t][i], 0));
+            const isFull = process.env.FULL === 'true';
             const marker = '<!-- traffic-lab-jacoco-coverage -->';
             const body = [
               marker,
@@ -198,7 +225,9 @@ jobs:
               '| Module | Line | Branch | Instruction |',
               '| --- | ---: | ---: | ---: |',
               ...modules.map((m) => `| \`${m.module}\` | ${types.map((t) => cell(m[t])).join(' | ')} |`),
-              `| **Total** | ${types.map((t) => `**${cell(total(t))}**`).join(' | ')} |`,
+              isFull
+                ? `| **Total** | ${types.map((t) => `**${cell(total(t))}**`).join(' | ')} |`
+                : '\n변경된 모듈만 테스트했습니다. 전체 합계가 아닙니다.',
             ].join('\n');
             const { owner, repo } = context.repo;
             const issue_number = context.issue.number;
