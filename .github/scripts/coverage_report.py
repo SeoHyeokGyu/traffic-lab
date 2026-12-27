@@ -1,6 +1,8 @@
 """JaCoCo XML 을 모아 실행 요약, PR 댓글용 수치, 배지 JSON 을 만든다. ci.yml 의 backend job 이 부른다.
 
-사용: coverage_report.py <출력 폴더>
+사용: coverage_report.py <출력 폴더> full|partial
+
+일부 모듈만 테스트했으면(partial) 전체 합계와 배지를 만들지 않는다.
 """
 
 import glob
@@ -37,7 +39,7 @@ def cell(pair):
     return "-" if lines == 0 else f"{covered * 100.0 / lines:.1f}% ({covered}/{lines})"
 
 
-def summary(modules):
+def summary(modules, full):
     lines = [
         "### Backend Test Coverage (JaCoCo)",
         "",
@@ -45,6 +47,9 @@ def summary(modules):
         "| --- | ---: | ---: | ---: |",
     ]
     lines += [f"| `{m['module']}` | " + " | ".join(cell(m[t]) for t in COUNTER_TYPES) + " |" for m in modules]
+    if not full:
+        lines += ["", "변경된 모듈만 테스트했습니다. 전체 합계가 아닙니다."]
+        return "\n".join(lines) + "\n"
     totals = total(modules)
     lines.append("| **Total** | " + " | ".join(f"**{cell(totals[t])}**" for t in COUNTER_TYPES) + " |")
     return "\n".join(lines) + "\n"
@@ -67,15 +72,16 @@ def write_json(path, value):
 
 
 def main():
-    out = sys.argv[1]
+    out, full = sys.argv[1], sys.argv[2] == "full"
     os.makedirs(out, exist_ok=True)
     modules = read_modules()
-    totals = total(modules)
     write_json(os.path.join(out, "modules.json"), modules)
-    write_json(os.path.join(out, "coverage-line.json"), badge("Line Coverage", totals["LINE"]))
-    write_json(os.path.join(out, "coverage-branch.json"), badge("Branch Coverage", totals["BRANCH"]))
+    if full:
+        totals = total(modules)
+        write_json(os.path.join(out, "coverage-line.json"), badge("Line Coverage", totals["LINE"]))
+        write_json(os.path.join(out, "coverage-branch.json"), badge("Branch Coverage", totals["BRANCH"]))
     with open(os.environ.get("GITHUB_STEP_SUMMARY") or "/dev/stdout", "a", encoding="utf-8") as f:
-        f.write(summary(modules))
+        f.write(summary(modules, full))
 
 
 if __name__ == "__main__":
