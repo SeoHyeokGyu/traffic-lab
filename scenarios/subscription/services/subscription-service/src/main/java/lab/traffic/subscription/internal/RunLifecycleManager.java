@@ -22,12 +22,14 @@ import lab.traffic.subscription.domain.ActiveRunContext;
 import lab.traffic.subscription.intake.IntakeStrategy;
 import lab.traffic.subscription.metrics.SubscriptionMetrics;
 import lab.traffic.subscription.persistence.SubscriptionRepository;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.stereotype.Component;
 import org.springframework.web.ErrorResponseException;
 
 /** 단일 실험 수명주기(prepare -> running -> postprocess -> verify -> reset) 및 202 비동기 작업 멱등성 관리자. */
+@Slf4j
 @Component
 public class RunLifecycleManager {
 
@@ -48,6 +50,7 @@ public class RunLifecycleManager {
   private final AtomicReference<UUID> currentRun = new AtomicReference<>();
   private final AtomicReference<ActiveRunContext> activeContext = new AtomicReference<>();
   private final Map<Phase, TaskStatus> phaseStatuses = new ConcurrentHashMap<>();
+  private final Map<Phase, Thread> phaseThreads = new ConcurrentHashMap<>();
   private final Map<UUID, VerifyResult> verifyResults = new ConcurrentHashMap<>();
 
   public RunLifecycleManager(
@@ -114,6 +117,7 @@ public class RunLifecycleManager {
                 metrics.updateAllocationProgress(runId, 0.0);
                 phaseStatuses.put(Phase.PREPARE, succeededStatus(runId, running.getStartedAt()));
               } catch (Exception e) {
+                log.warn("run {}: prepare failed", runId, e);
                 activeContext.compareAndSet(context, null);
                 currentRun.compareAndSet(runId, null);
                 phaseStatuses.put(
@@ -152,6 +156,8 @@ public class RunLifecycleManager {
         .name("postprocess-" + runId)
         .start(
             () -> {
+              Thread current = Thread.currentThread();
+              phaseThreads.put(Phase.POSTPROCESS, current);
               try {
                 // 비동기 접수 전략(Kafka/메모리/Redis Streams)의 미저장 버퍼가 모두 DB 에 반영된 뒤 배정을 시작한다.
                 IntakeStrategy intake = intakeStrategies.get(ctx.getIntakeStrategyId());
@@ -166,8 +172,11 @@ public class RunLifecycleManager {
                 phaseStatuses.put(
                     Phase.POSTPROCESS, succeededStatus(runId, running.getStartedAt()));
               } catch (Exception e) {
+                log.warn("run {}: postprocess failed", runId, e);
                 phaseStatuses.put(
                     Phase.POSTPROCESS, failedStatus(runId, running.getStartedAt(), e.getMessage()));
+              } finally {
+                phaseThreads.remove(Phase.POSTPROCESS, current);
               }
             });
     return running;
@@ -193,13 +202,18 @@ public class RunLifecycleManager {
         .name("verify-" + runId)
         .start(
             () -> {
+              Thread current = Thread.currentThread();
+              phaseThreads.put(Phase.VERIFY, current);
               try {
                 VerifyResult result = verifier.verify(ctx);
                 verifyResults.put(runId, result);
                 phaseStatuses.put(Phase.VERIFY, succeededStatus(runId, running.getStartedAt()));
               } catch (Exception e) {
+                log.warn("run {}: verify failed", runId, e);
                 phaseStatuses.put(
                     Phase.VERIFY, failedStatus(runId, running.getStartedAt(), e.getMessage()));
+              } finally {
+                phaseThreads.remove(Phase.VERIFY, current);
               }
             });
     return running;
@@ -229,7 +243,10 @@ public class RunLifecycleManager {
         .name("reset-" + runId)
         .start(
             () -> {
+              TaskStatus finalStatus;
               try {
+                interruptPhase(Phase.POSTPROCESS);
+                interruptPhase(Phase.VERIFY);
                 ActiveRunContext ctx = activeContext.get();
                 if (ctx != null && runId.equals(ctx.getRunId())) {
                   activeContext.compareAndSet(ctx, null);
@@ -237,14 +254,14 @@ public class RunLifecycleManager {
                 }
                 subscriptionRepository.deleteByRunId(runId);
                 verifyResults.remove(runId);
-                phaseStatuses.put(Phase.RESET, succeededStatus(runId, running.getStartedAt()));
+                finalStatus = succeededStatus(runId, running.getStartedAt());
               } catch (Exception e) {
-                phaseStatuses.put(
-                    Phase.RESET, failedStatus(runId, running.getStartedAt(), e.getMessage()));
-              } finally {
-                // reset 이 실패해도 단일 실험 점유는 반드시 해제해 다음 실험이 409 CONFLICT 로 고착되지 않게 한다.
-                currentRun.compareAndSet(runId, null);
+                log.warn("run {}: reset failed", runId, e);
+                finalStatus = failedStatus(runId, running.getStartedAt(), e.getMessage());
               }
+              // GET /reset 이 완료 상태를 반환하기 전에 단일 실험 점유를 먼저 해제해 다음 prepare 와의 레이스를 막는다.
+              currentRun.compareAndSet(runId, null);
+              phaseStatuses.put(Phase.RESET, finalStatus);
             });
     return running;
   }
@@ -359,8 +376,29 @@ public class RunLifecycleManager {
     return defaultValue;
   }
 
-  private static ErrorResponseException conflict(UUID runId) {
-    return problem(HttpStatus.CONFLICT, "다른 실험이 준비 중이거나 실행 중이다. 요청한 runId: " + runId);
+  private void interruptPhase(Phase phase) {
+    Thread thread = phaseThreads.remove(phase);
+    if (thread != null) {
+      thread.interrupt();
+    }
+  }
+
+  private ErrorResponseException conflict(UUID runId) {
+    UUID holder = currentRun.get();
+    String phases =
+        phaseStatuses.entrySet().stream()
+            .sorted(Map.Entry.comparingByKey())
+            .map(e -> e.getKey() + "=" + e.getValue().getState())
+            .collect(Collectors.joining(", "));
+    return problem(
+        HttpStatus.CONFLICT,
+        "다른 실험이 준비 중이거나 실행 중이다. 요청한 runId: "
+            + runId
+            + ", 점유 중 runId: "
+            + holder
+            + ", 단계: ["
+            + phases
+            + "]");
   }
 
   private static ErrorResponseException problem(HttpStatus status, String detail) {
