@@ -11,6 +11,8 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import lab.traffic.contract.model.LoadMode;
 import lab.traffic.contract.model.LoadSettings;
@@ -129,6 +131,18 @@ class RunLifecycleManagerTest {
     manager.startPrepare(runId, immediateDeadline);
     awaitState(() -> manager.getPrepare(runId).getState(), TaskState.SUCCEEDED);
 
+    // 다른 runId 로 점유 중일 때 409 CONFLICT 메시지에 점유 중 runId 와 단계 정보가 포함된다.
+    UUID conflictingRunId = UUID.randomUUID();
+    assertThatThrownBy(() -> manager.startPrepare(conflictingRunId, immediateDeadline))
+        .isInstanceOfSatisfying(
+            ErrorResponseException.class,
+            e -> {
+              assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+              assertThat(e.getBody().getDetail())
+                  .contains("점유 중 runId: " + runId)
+                  .contains("PREPARE=");
+            });
+
     // postprocess 진행 중 예외 발생
     when(subscriptionRepository.findOrdersByRunId(runId))
         .thenThrow(new RuntimeException("query error"));
@@ -161,6 +175,31 @@ class RunLifecycleManagerTest {
     UUID nextRunId = UUID.randomUUID();
     manager.startPrepare(nextRunId, immediateDeadline);
     awaitState(() -> manager.getPrepare(nextRunId).getState(), TaskState.SUCCEEDED);
+
+    // postprocess 가 실행 중인 상태에서 startReset 호출 시 스레드 인터럽트 및 즉시 다음 prepare 가능
+    CountDownLatch postprocessEntered = new CountDownLatch(1);
+    CountDownLatch postprocessInterrupted = new CountDownLatch(1);
+    when(subscriptionRepository.findOrdersByRunId(nextRunId))
+        .thenAnswer(
+            inv -> {
+              postprocessEntered.countDown();
+              try {
+                Thread.sleep(5000);
+              } catch (InterruptedException e) {
+                postprocessInterrupted.countDown();
+                throw e;
+              }
+              return List.of();
+            });
+    manager.startPostprocess(nextRunId);
+    assertThat(postprocessEntered.await(2, TimeUnit.SECONDS)).isTrue();
+    manager.startReset(nextRunId);
+    awaitState(() -> manager.getReset(nextRunId).getState(), TaskState.SUCCEEDED);
+    assertThat(postprocessInterrupted.await(2, TimeUnit.SECONDS)).isTrue();
+
+    UUID afterInterruptRunId = UUID.randomUUID();
+    manager.startPrepare(afterInterruptRunId, immediateDeadline);
+    awaitState(() -> manager.getPrepare(afterInterruptRunId).getState(), TaskState.SUCCEEDED);
   }
 
   @Test
