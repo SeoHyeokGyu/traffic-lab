@@ -232,16 +232,18 @@ public class RunLifecycleManager {
               try {
                 ActiveRunContext ctx = activeContext.get();
                 if (ctx != null && runId.equals(ctx.getRunId())) {
-                  intakeStrategies.get(ctx.getIntakeStrategyId()).reset(runId);
                   activeContext.compareAndSet(ctx, null);
+                  intakeStrategies.get(ctx.getIntakeStrategyId()).reset(runId);
                 }
                 subscriptionRepository.deleteByRunId(runId);
                 verifyResults.remove(runId);
-                currentRun.compareAndSet(runId, null);
                 phaseStatuses.put(Phase.RESET, succeededStatus(runId, running.getStartedAt()));
               } catch (Exception e) {
                 phaseStatuses.put(
                     Phase.RESET, failedStatus(runId, running.getStartedAt(), e.getMessage()));
+              } finally {
+                // reset 이 실패해도 단일 실험 점유는 반드시 해제해 다음 실험이 409 CONFLICT 로 고착되지 않게 한다.
+                currentRun.compareAndSet(runId, null);
               }
             });
     return running;
