@@ -80,7 +80,16 @@ services:
     volumes:
       - kafka-data:/var/lib/kafka/data
     healthcheck:
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null"]
+      # Kafka CLI 는 확인할 때마다 JVM 을 새로 띄워 유휴 CPU 를 크게 쓰므로, bash 로 ApiVersions(v0) 요청을 직접 보낸다.
+      # 응답의 correlation id(1)를 확인한다. 포트만 보면 프로세스가 멈춰도 커널이 연결을 대신 받아 unhealthy 전환이 크게 늦어진다(실측 약 12분).
+      test:
+        - CMD
+        - bash
+        - -c
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/9092 || exit 1
+          printf '\x00\x00\x00\x0a\x00\x12\x00\x00\x00\x00\x00\x01\xff\xff' >&3
+          [ "$$(timeout 8 head -c 8 <&3 | tail -c 4 | od -An -tx1 | tr -d ' \n')" = 00000001 ]
       interval: 10s
       timeout: 10s
       retries: 12
