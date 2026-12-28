@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -111,7 +112,7 @@ public class KafkaSubscriptionConsumer {
   }
 
   public void reset(UUID runId) {
-    activeRunId.compareAndSet(runId, null);
+    activeRunId.updateAndGet(current -> Objects.equals(current, runId) ? null : current);
     inFlight.set(0L);
     if (runId != null) {
       metrics.updatePendingCount(runId, 0L);

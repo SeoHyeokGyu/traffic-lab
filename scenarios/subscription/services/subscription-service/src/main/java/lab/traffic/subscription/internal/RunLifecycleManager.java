@@ -90,11 +90,11 @@ public class RunLifecycleManager {
 
     ActiveRunContext context = buildContext(runId, runSettings);
     if (!intakeStrategies.containsKey(context.getIntakeStrategyId())) {
-      currentRun.compareAndSet(runId, null);
+      releaseCurrentRun(runId);
       throw problem(HttpStatus.BAD_REQUEST, "지원하지 않는 접수 전략입니다: " + context.getIntakeStrategyId());
     }
     if (!allocationStrategies.containsKey(context.getAllocationStrategyId())) {
-      currentRun.compareAndSet(runId, null);
+      releaseCurrentRun(runId);
       throw problem(
           HttpStatus.BAD_REQUEST, "지원하지 않는 배정 전략입니다: " + context.getAllocationStrategyId());
     }
@@ -119,7 +119,7 @@ public class RunLifecycleManager {
               } catch (Exception e) {
                 log.warn("run {}: prepare failed", runId, e);
                 activeContext.compareAndSet(context, null);
-                currentRun.compareAndSet(runId, null);
+                releaseCurrentRun(runId);
                 phaseStatuses.put(
                     Phase.PREPARE, failedStatus(runId, running.getStartedAt(), e.getMessage()));
               }
@@ -260,7 +260,7 @@ public class RunLifecycleManager {
                 finalStatus = failedStatus(runId, running.getStartedAt(), e.getMessage());
               }
               // GET /reset 이 완료 상태를 반환하기 전에 단일 실험 점유를 먼저 해제해 다음 prepare 와의 레이스를 막는다.
-              currentRun.compareAndSet(runId, null);
+              releaseCurrentRun(runId);
               phaseStatuses.put(Phase.RESET, finalStatus);
             });
     return running;
@@ -374,6 +374,11 @@ public class RunLifecycleManager {
       }
     }
     return defaultValue;
+  }
+
+  /** AtomicReference.compareAndSet 은 참조(==)를 비교하므로 HTTP 요청마다 새로 역직렬화되는 UUID 는 equals 로 해제한다. */
+  private void releaseCurrentRun(UUID runId) {
+    currentRun.updateAndGet(holder -> runId.equals(holder) ? null : holder);
   }
 
   private void interruptPhase(Phase phase) {

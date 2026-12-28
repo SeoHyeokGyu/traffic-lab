@@ -164,8 +164,10 @@ class KafkaIntakeStrategyTest {
     consumer.onMessages(List.of(stalePayload));
     verify(repository, never()).saveBatch(anyList());
 
-    // 다른 runId 의 잔여 메시지만 있을 때(orders.isEmpty() == true) 저장하지 않음
+    // 다른 runId 의 잔여 메시지만 있을 때(orders.isEmpty() == true) 저장하지 않고, 다른 runId 로 reset 해도 활성 runId 는
+    // 유지된다.
     consumer.start(activeRunId);
+    consumer.reset(staleRunId);
     consumer.onMessages(List.of(stalePayload));
     verify(repository, never()).saveBatch(anyList());
 
