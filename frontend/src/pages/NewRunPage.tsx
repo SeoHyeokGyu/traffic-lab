@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Info, Loader2, Play } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, Loader2, Play, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { apiClient } from '../api/client';
@@ -10,6 +10,15 @@ import type {
 } from '../api/contract';
 import { type FaultCondition, FaultConditionsEditor } from '../components/FaultConditionsEditor';
 import { SubmitErrorBox } from '../components/SubmitErrorBox';
+import {
+  getScenarioSettingPresets,
+  LOAD_PRESETS,
+  type LoadMode,
+  type LoadPreset,
+  matchesLoadPreset,
+  matchesScenarioSettingPreset,
+  type ScenarioSettingPreset,
+} from '../lib/runPresets';
 
 /** 공통 설정 허용 범위 (기능 명세 §4.1, 기준 측정 전 보수적 상한 적용) */
 const COMMON_LIMITS = {
@@ -21,7 +30,6 @@ const COMMON_LIMITS = {
   repeat: { min: 1, max: 5 },
 } as const;
 
-type LoadMode = 'FIXED_RATE' | 'FIXED_USERS';
 type LoadShape = 'RAMP_HOLD' | 'DEADLINE_SURGE';
 
 interface ValidationError {
@@ -194,6 +202,40 @@ export function NewRunPage() {
         !item.appliesTo || item.appliesTo.length === 0 || item.appliesTo.includes(strategyId),
     );
   }, [detail, strategyId]);
+
+  const scenarioPresets = useMemo(
+    () => getScenarioSettingPresets(detail?.manifest.scenarioId ?? ''),
+    [detail],
+  );
+
+  const visibleScenarioSettingIds = useMemo(
+    () => visibleScenarioSettings.map((item) => item.id),
+    [visibleScenarioSettings],
+  );
+
+  function applyLoadPreset(preset: LoadPreset) {
+    const { values } = preset;
+    setMode(values.mode);
+    setRequestsPerSecond(values.requestsPerSecond);
+    setVirtualUsers(values.virtualUsers);
+    setRampSeconds(values.rampSeconds);
+    setHoldSeconds(values.holdSeconds);
+    setThinkTimeMillis(values.thinkTimeMillis);
+    setRepeat(values.repeat);
+
+    if (values.mode === 'FIXED_USERS') {
+      setShape('RAMP_HOLD');
+    } else if (detail && !detail.manifest.loadShapes.includes(shape)) {
+      setShape(detail.manifest.loadShapes[0] ?? 'RAMP_HOLD');
+    }
+  }
+
+  function applyScenarioPreset(preset: ScenarioSettingPreset) {
+    setScenarioSettings((prev) => ({
+      ...prev,
+      ...preset.values,
+    }));
+  }
 
   const errors = useMemo<ValidationError[]>(() => {
     const list: ValidationError[] = [];
@@ -619,6 +661,55 @@ export function NewRunPage() {
               허용 범위를 벗어난 값은 화면과 서버 API 양쪽에서 차단됩니다.
             </p>
 
+            <div className="mt-4 rounded-xl border border-slate-800/80 bg-slate-950/50 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-300">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  프리셋
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  선택 시 아래 부하 설정값이 자동으로 채워집니다.
+                </span>
+              </div>
+              <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                {LOAD_PRESETS.map((preset) => {
+                  const matched = matchesLoadPreset(preset, {
+                    mode,
+                    requestsPerSecond,
+                    virtualUsers,
+                    rampSeconds,
+                    holdSeconds,
+                    thinkTimeMillis,
+                    repeat,
+                  });
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => applyLoadPreset(preset)}
+                      className={`rounded-lg border px-3 py-2 text-left transition ${
+                        matched
+                          ? 'border-indigo-500 bg-indigo-500/15 text-indigo-100 ring-1 ring-indigo-500/40'
+                          : 'border-slate-800 bg-slate-950/80 text-slate-300 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-white">{preset.name}</span>
+                        {matched && (
+                          <span className="rounded bg-indigo-500/25 px-1.5 py-0.5 text-[10px] font-medium text-indigo-200">
+                            적용됨
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+                        {preset.description}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <div>
                 <span className="block text-xs font-medium text-slate-300">부하 방식</span>
@@ -811,6 +902,53 @@ export function NewRunPage() {
             <p className="mt-1 text-xs text-slate-400">
               선택한 전략({selectedStrategy?.name ?? strategyId})에 적용되는 manifest 항목입니다.
             </p>
+
+            {scenarioPresets.length > 0 && (
+              <div className="mt-4 rounded-xl border border-slate-800/80 bg-slate-950/50 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-300">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    프리셋
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    선택 시 시나리오 설정값이 자동으로 채워집니다.
+                  </span>
+                </div>
+                <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                  {scenarioPresets.map((preset) => {
+                    const matched = matchesScenarioSettingPreset(
+                      preset,
+                      scenarioSettings,
+                      visibleScenarioSettingIds,
+                    );
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyScenarioPreset(preset)}
+                        className={`rounded-lg border px-3 py-2 text-left transition ${
+                          matched
+                            ? 'border-indigo-500 bg-indigo-500/15 text-indigo-100 ring-1 ring-indigo-500/40'
+                            : 'border-slate-800 bg-slate-950/80 text-slate-300 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-white">{preset.name}</span>
+                          {matched && (
+                            <span className="rounded bg-indigo-500/25 px-1.5 py-0.5 text-[10px] font-medium text-indigo-200">
+                              적용됨
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 font-mono text-[11px] text-slate-400">
+                          {preset.description}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               {visibleScenarioSettings.map((item) => (
