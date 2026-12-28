@@ -69,3 +69,4 @@
 
 - 3주차 (PR #27): `load-runner` 모듈이 생겨 profile을 빼고 기본으로 띄운다. 처음에는 모듈이 생길 때까지 profile `load-runner`로 꺼 두었다.
 - 3주차 (2026-12-19): 네트워크가 둘인 컨테이너가 기본 네트워크 IP로 등록되게 하던 Compose `priority`가 듣지 않았다. `experiment-service`가 `control` 쪽 IP로 등록돼 Prometheus 수집이 시간 초과로 실패했다. 기본 네트워크 서브넷을 고정하고 `preferred-networks`로 고르는 방식으로 바꿨다.
+- 2026-12-28 (PR #65): `platform/load-runner`가 `:platform:scenario-contract`의 `LoadMode`, `LoadShape`, `Phase` enum을 직접 참조하도록 변경했다(`load-runner-api` 및 `scenarios/*/load`는 기존대로 `load-runner-api`만 참조).
