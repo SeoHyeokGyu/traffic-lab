@@ -1,13 +1,25 @@
 import { AlertTriangle, Home, RotateCcw } from 'lucide-react';
+import { useEffect } from 'react';
 import { isRouteErrorResponse, Link, useRouteError } from 'react-router';
+import { isChunkLoadError, reloadOnceForChunkError } from '../lib/chunkReload';
 
 export function RouteErrorBoundary() {
   const error = useRouteError();
+  const chunkError = isChunkLoadError(error);
+
+  useEffect(() => {
+    if (chunkError) {
+      reloadOnceForChunkError();
+    }
+  }, [chunkError]);
 
   let title = '화면을 불러오는 중 오류가 발생했습니다';
   let detail = '일시적인 오류일 수 있습니다. 새로고침하거나 대시보드로 이동해 주세요.';
 
-  if (isRouteErrorResponse(error)) {
+  if (chunkError) {
+    title = '새 버전이 배포되었습니다';
+    detail = '최신 화면을 불러오기 위해 새로고침해 주세요.';
+  } else if (isRouteErrorResponse(error)) {
     title = `${error.status} ${error.statusText || '요청 오류'}`;
     if (typeof error.data === 'string' && error.data.length > 0) {
       detail = error.data;
