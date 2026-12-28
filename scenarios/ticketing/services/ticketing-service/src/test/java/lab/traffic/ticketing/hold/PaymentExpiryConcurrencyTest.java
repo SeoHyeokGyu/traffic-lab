@@ -100,14 +100,13 @@ class PaymentExpiryConcurrencyTest extends TicketingServiceTestBase {
               """)
           .param(runId)
           .update();
-      payments.replaceAll(
-          (holdId, unused) ->
-              CompletableFuture.supplyAsync(
-                  () -> {
-                    sleep(ThreadLocalRandom.current().nextLong(1000));
-                    return pay(runId, holdId);
-                  },
-                  command -> Thread.ofVirtual().start(command)));
+      payments.replaceAll((holdId, unused) ->
+          CompletableFuture.supplyAsync(
+              () -> {
+                sleep(ThreadLocalRandom.current().nextLong(1000));
+                return pay(runId, holdId);
+              },
+              command -> Thread.ofVirtual().start(command)));
       Map<Object, Response> answers =
           payments.entrySet().stream()
               .collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().join()));
@@ -170,13 +169,12 @@ class PaymentExpiryConcurrencyTest extends TicketingServiceTestBase {
       for (int i = 0; i < 40; i++) {
         String userId = "u-" + i;
         running.add(
-            people.submit(
-                () -> {
-                  while (!stop.get()) {
-                    holdThenPay(runId, userId, reopening, answers);
-                  }
-                  return null;
-                }));
+            people.submit(() -> {
+              while (!stop.get()) {
+                holdThenPay(runId, userId, reopening, answers);
+              }
+              return null;
+            }));
       }
       sleep(12_000);
       stop.set(true);

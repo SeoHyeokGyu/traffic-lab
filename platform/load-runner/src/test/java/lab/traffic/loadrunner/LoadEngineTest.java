@@ -111,22 +111,21 @@ class LoadEngineTest {
       String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
       LoadEngine engine = new LoadEngine(registry, baseUrl, baseUrl);
 
-      assertThatThrownBy(
-              () ->
-                  engine.start(
-                      new LoadEngine.StartLoadRequest(
-                          UUID.randomUUID(),
-                          "unknown-scenario",
-                          "intake",
-                          "direct-db",
-                          "FIXED_RATE",
-                          "DEADLINE_SURGE",
-                          1,
-                          1,
-                          0,
-                          1,
-                          0,
-                          Map.of())))
+      assertThatThrownBy(() ->
+              engine.start(
+                  new LoadEngine.StartLoadRequest(
+                      UUID.randomUUID(),
+                      "unknown-scenario",
+                      "intake",
+                      "direct-db",
+                      "FIXED_RATE",
+                      "DEADLINE_SURGE",
+                      1,
+                      1,
+                      0,
+                      1,
+                      0,
+                      Map.of())))
           .isInstanceOf(IllegalArgumentException.class);
 
       UUID surgeRunId = UUID.randomUUID();

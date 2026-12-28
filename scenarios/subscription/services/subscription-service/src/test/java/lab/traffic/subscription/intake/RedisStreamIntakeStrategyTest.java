@@ -137,35 +137,34 @@ class RedisStreamIntakeStrategyTest {
     CountDownLatch emptyReadLatch = new CountDownLatch(1);
     AtomicInteger reads = new AtomicInteger();
     when(streamOps.read(any(Consumer.class), any(StreamReadOptions.class), any(StreamOffset.class)))
-        .thenAnswer(
-            inv -> {
-              int n = reads.incrementAndGet();
-              if (n == 1) {
-                return null;
-              }
-              if (n == 2) {
-                // accept()가 inFlight를 1로 증가시킨 뒤에 validRecord를 소비하도록 보장
-                acceptedLatch.await(2, TimeUnit.SECONDS);
-                return List.of(validRecord);
-              }
-              if (n == 3) {
-                return List.of(emptyRecord);
-              }
-              if (n == 4) {
-                throw new RuntimeException("transient redis error");
-              }
-              if (n == 5) {
-                emptyReadLatch.countDown();
-                return List.of();
-              }
-              // reset() 호출 전까지 Mockito 목을 tight-spin하지 않도록 대기
-              try {
-                Thread.sleep(10);
-              } catch (InterruptedException ignored) {
-                // reset() 인터럽트 시 while (running.get()) == false 분기를 타도록 정상 반환
-              }
-              return List.of();
-            });
+        .thenAnswer(inv -> {
+          int n = reads.incrementAndGet();
+          if (n == 1) {
+            return null;
+          }
+          if (n == 2) {
+            // accept()가 inFlight를 1로 증가시킨 뒤에 validRecord를 소비하도록 보장
+            acceptedLatch.await(2, TimeUnit.SECONDS);
+            return List.of(validRecord);
+          }
+          if (n == 3) {
+            return List.of(emptyRecord);
+          }
+          if (n == 4) {
+            throw new RuntimeException("transient redis error");
+          }
+          if (n == 5) {
+            emptyReadLatch.countDown();
+            return List.of();
+          }
+          // reset() 호출 전까지 Mockito 목을 tight-spin하지 않도록 대기
+          try {
+            Thread.sleep(10);
+          } catch (InterruptedException ignored) {
+            // reset() 인터럽트 시 while (running.get()) == false 분기를 타도록 정상 반환
+          }
+          return List.of();
+        });
 
     ActiveRunContext context =
         new ActiveRunContext(
@@ -199,12 +198,11 @@ class RedisStreamIntakeStrategyTest {
     // 2차 시작: read() 블로킹 도중 reset() 인터럽트로 catch 블록의 if (!running.get()) break; 분기 커버
     CountDownLatch blockingReadLatch = new CountDownLatch(1);
     when(streamOps.read(any(Consumer.class), any(StreamReadOptions.class), any(StreamOffset.class)))
-        .thenAnswer(
-            inv -> {
-              blockingReadLatch.countDown();
-              Thread.sleep(500);
-              return List.of();
-            });
+        .thenAnswer(inv -> {
+          blockingReadLatch.countDown();
+          Thread.sleep(500);
+          return List.of();
+        });
     strategy.start(context);
     assertThat(blockingReadLatch.await(2, TimeUnit.SECONDS)).isTrue();
     strategy.reset(runId);

@@ -152,25 +152,21 @@ public class LoadEngine {
     Thread reporterThread =
         Thread.ofVirtual()
             .name("metrics-reporter-" + request.runId())
-            .start(
-                () -> {
-                  for (int second = 1;
-                      second <= totalSeconds
-                          && metricsLoopActive.get()
-                          && !run.stopRequested().get();
-                      second++) {
-                    try {
-                      Thread.sleep(1000L);
-                    } catch (InterruptedException e) {
-                      Thread.currentThread().interrupt();
-                      break;
-                    }
-                    String phase =
-                        second <= request.rampSeconds() ? "RAMP" : resolveHoldPhase(request);
-                    postSecondMetrics(request.runId(), second, phase, bucket.snapshotAndReset());
-                    lastReportedSecond.set(second);
-                  }
-                });
+            .start(() -> {
+              for (int second = 1;
+                  second <= totalSeconds && metricsLoopActive.get() && !run.stopRequested().get();
+                  second++) {
+                try {
+                  Thread.sleep(1000L);
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                  break;
+                }
+                String phase = second <= request.rampSeconds() ? "RAMP" : resolveHoldPhase(request);
+                postSecondMetrics(request.runId(), second, phase, bucket.snapshotAndReset());
+                lastReportedSecond.set(second);
+              }
+            });
 
     try {
       if ("FIXED_USERS".equalsIgnoreCase(request.mode())) {
@@ -228,18 +224,16 @@ public class LoadEngine {
         for (int i = 0; i < currentRps && !run.stopRequested().get(); i++) {
           long seq = userSequence.incrementAndGet();
           long scheduledNanos = secondStartNanos + i * intervalNanos;
-          executor.submit(
-              () ->
-                  ScopedValue.where(HttpMeasuredClient.SCHEDULED_START_NANOS, scheduledNanos)
-                      .run(
-                          () -> {
-                            try {
-                              scenario.executeVirtualUser(context, seq);
-                            } catch (InterruptedException e) {
-                              Thread.currentThread().interrupt();
-                            } catch (Exception ignored) {
-                            }
-                          }));
+          executor.submit(() ->
+              ScopedValue.where(HttpMeasuredClient.SCHEDULED_START_NANOS, scheduledNanos)
+                  .run(() -> {
+                    try {
+                      scenario.executeVirtualUser(context, seq);
+                    } catch (InterruptedException e) {
+                      Thread.currentThread().interrupt();
+                    } catch (Exception ignored) {
+                    }
+                  }));
           long targetNanos = secondStartNanos + (i + 1L) * intervalNanos;
           long sleepNanos = targetNanos - System.nanoTime();
           if (sleepNanos > 500_000L) {
@@ -280,21 +274,20 @@ public class LoadEngine {
     bucket.setActiveUsers(users);
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       for (int i = 0; i < users; i++) {
-        executor.submit(
-            () -> {
-              while (!run.stopRequested().get() && System.currentTimeMillis() < deadlineMillis) {
-                try {
-                  scenario.executeVirtualUser(context, userSequence.incrementAndGet());
-                  if (request.thinkTimeMillis() > 0) {
-                    Thread.sleep(request.thinkTimeMillis());
-                  }
-                } catch (InterruptedException e) {
-                  Thread.currentThread().interrupt();
-                  return;
-                } catch (Exception ignored) {
-                }
+        executor.submit(() -> {
+          while (!run.stopRequested().get() && System.currentTimeMillis() < deadlineMillis) {
+            try {
+              scenario.executeVirtualUser(context, userSequence.incrementAndGet());
+              if (request.thinkTimeMillis() > 0) {
+                Thread.sleep(request.thinkTimeMillis());
               }
-            });
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+              return;
+            } catch (Exception ignored) {
+            }
+          }
+        });
       }
     }
   }

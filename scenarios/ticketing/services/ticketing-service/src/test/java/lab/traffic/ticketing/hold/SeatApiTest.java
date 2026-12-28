@@ -58,11 +58,10 @@ class SeatApiTest extends TicketingServiceTestBase {
 
     for (String path : List.of("/seats/A-1/hold", "/holds/" + UUID.randomUUID() + "/payment")) {
       var response =
-          exchange(
-              client -> {
-                var request = client.post().uri(path).body(Map.of("userId", "u-1"));
-                return header == null ? request : request.header("X-Run-Id", header);
-              });
+          exchange(client -> {
+            var request = client.post().uri(path).body(Map.of("userId", "u-1"));
+            return header == null ? request : request.header("X-Run-Id", header);
+          });
       assertThat(refusal(response)).isEqualTo("400 RUN_ID_REQUIRED");
     }
   }
@@ -309,11 +308,10 @@ class SeatApiTest extends TicketingServiceTestBase {
   private Duration holdDuration(UUID holdId) {
     return jdbc.sql("SELECT held_at, expires_at FROM seat_hold WHERE hold_id = ?")
         .param(holdId)
-        .query(
-            (rs, row) ->
-                Duration.between(
-                    rs.getObject("held_at", OffsetDateTime.class),
-                    rs.getObject("expires_at", OffsetDateTime.class)))
+        .query((rs, row) ->
+            Duration.between(
+                rs.getObject("held_at", OffsetDateTime.class),
+                rs.getObject("expires_at", OffsetDateTime.class)))
         .single();
   }
 

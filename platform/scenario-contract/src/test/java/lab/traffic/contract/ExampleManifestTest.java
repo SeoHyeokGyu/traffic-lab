@@ -35,9 +35,8 @@ class ExampleManifestTest {
     }
     assertThat(manifest.getContractVersion()).isEqualTo("0.2");
     assertThat(manifest.getAxes())
-        .allSatisfy(
-            axis ->
-                assertThat(axis.getStrategies())
-                    .anyMatch(strategy -> strategy.getId().equals(axis.getFixedStrategyId())));
+        .allSatisfy(axis ->
+            assertThat(axis.getStrategies())
+                .anyMatch(strategy -> strategy.getId().equals(axis.getFixedStrategyId())));
   }
 }

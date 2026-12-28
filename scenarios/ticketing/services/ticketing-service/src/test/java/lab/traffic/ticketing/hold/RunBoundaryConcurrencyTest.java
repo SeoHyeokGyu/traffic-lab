@@ -80,13 +80,12 @@ class RunBoundaryConcurrencyTest extends TicketingServiceTestBase {
       for (int i = 0; i < 20; i++) {
         String seatId = "A-" + (i + 1);
         late.add(
-            people.submit(
-                () -> {
-                  while (!stop.get()) {
-                    hold(old, seatId, "late");
-                    started.countDown();
-                  }
-                }));
+            people.submit(() -> {
+              while (!stop.get()) {
+                hold(old, seatId, "late");
+                started.countDown();
+              }
+            }));
       }
       started.await();
       reset(old);

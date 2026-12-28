@@ -112,22 +112,20 @@ public abstract class TicketingServiceTestBase {
   protected Response exchange(Function<RestClient, RestClient.RequestHeadersSpec<?>> request) {
     return request
         .apply(client(port))
-        .exchange(
-            (req, res) -> {
-              Map<String, Object> body = null;
-              if (res.getHeaders().getContentType() != null) {
-                body = res.bodyTo(Map.class);
-              }
-              return new Response(res.getStatusCode(), body);
-            });
+        .exchange((req, res) -> {
+          Map<String, Object> body = null;
+          if (res.getHeaders().getContentType() != null) {
+            body = res.bodyTo(Map.class);
+          }
+          return new Response(res.getStatusCode(), body);
+        });
   }
 
   protected Response post(UUID runId, String task, Object body) {
-    return exchange(
-        client -> {
-          var spec = client.post().uri("/internal/scenario/runs/{id}/{task}", runId, task);
-          return body == null ? spec : spec.body(body);
-        });
+    return exchange(client -> {
+      var spec = client.post().uri("/internal/scenario/runs/{id}/{task}", runId, task);
+      return body == null ? spec : spec.body(body);
+    });
   }
 
   protected Response get(UUID runId, String task) {
@@ -135,22 +133,17 @@ public abstract class TicketingServiceTestBase {
   }
 
   protected Response hold(UUID runId, String seatId, String userId) {
-    return exchange(
-        client ->
-            client
-                .post()
-                .uri("/seats/{seatId}/hold", seatId)
-                .header("X-Run-Id", runId.toString())
-                .body(Map.of("userId", userId)));
+    return exchange(client ->
+        client
+            .post()
+            .uri("/seats/{seatId}/hold", seatId)
+            .header("X-Run-Id", runId.toString())
+            .body(Map.of("userId", userId)));
   }
 
   protected Response pay(UUID runId, Object holdId) {
-    return exchange(
-        client ->
-            client
-                .post()
-                .uri("/holds/{holdId}/payment", holdId)
-                .header("X-Run-Id", runId.toString()));
+    return exchange(client ->
+        client.post().uri("/holds/{holdId}/payment", holdId).header("X-Run-Id", runId.toString()));
   }
 
   /** verify 를 끝까지 돌리고 검증식 ID 별 결과를 돌려준다. */
@@ -237,14 +230,13 @@ public abstract class TicketingServiceTestBase {
     return client(managementPort)
         .get()
         .uri(path)
-        .exchange(
-            (req, res) -> {
-              String body = new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8);
-              assertThat(res.getStatusCode().value())
-                  .as("%s, 관리 포트 %d, %s%n%s", path, managementPort, res.getHeaders(), body)
-                  .isEqualTo(200);
-              return body;
-            });
+        .exchange((req, res) -> {
+          String body = new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8);
+          assertThat(res.getStatusCode().value())
+              .as("%s, 관리 포트 %d, %s%n%s", path, managementPort, res.getHeaders(), body)
+              .isEqualTo(200);
+          return body;
+        });
   }
 
   /** PostgreSQL 이 지금까지 교착을 발견한 횟수. 통계 뷰와 달리 늦게 반영되지 않는다. */

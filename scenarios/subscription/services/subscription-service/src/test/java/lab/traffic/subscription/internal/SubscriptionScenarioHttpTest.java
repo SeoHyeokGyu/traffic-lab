@@ -78,15 +78,14 @@ class SubscriptionScenarioHttpTest {
     when(redisProvider.getIfAvailable()).thenReturn(redisTemplate);
     when(redisTemplate.opsForStream()).thenReturn(streamOps);
     when(streamOps.read(any(Consumer.class), any(StreamReadOptions.class), any(StreamOffset.class)))
-        .thenAnswer(
-            inv -> {
-              try {
-                Thread.sleep(10);
-              } catch (InterruptedException ignored) {
-                // reset() 인터럽트 시 소비 루프가 정상 종료되도록 빈 목록을 반환한다.
-              }
-              return List.of();
-            });
+        .thenAnswer(inv -> {
+          try {
+            Thread.sleep(10);
+          } catch (InterruptedException ignored) {
+            // reset() 인터럽트 시 소비 루프가 정상 종료되도록 빈 목록을 반환한다.
+          }
+          return List.of();
+        });
 
     RunLifecycleManager lifecycleManager =
         new RunLifecycleManager(

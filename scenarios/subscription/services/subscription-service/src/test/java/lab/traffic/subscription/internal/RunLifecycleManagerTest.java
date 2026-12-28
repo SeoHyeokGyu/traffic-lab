@@ -180,17 +180,16 @@ class RunLifecycleManagerTest {
     CountDownLatch postprocessEntered = new CountDownLatch(1);
     CountDownLatch postprocessInterrupted = new CountDownLatch(1);
     when(subscriptionRepository.findOrdersByRunId(nextRunId))
-        .thenAnswer(
-            inv -> {
-              postprocessEntered.countDown();
-              try {
-                Thread.sleep(5000);
-              } catch (InterruptedException e) {
-                postprocessInterrupted.countDown();
-                throw e;
-              }
-              return List.of();
-            });
+        .thenAnswer(inv -> {
+          postprocessEntered.countDown();
+          try {
+            Thread.sleep(5000);
+          } catch (InterruptedException e) {
+            postprocessInterrupted.countDown();
+            throw e;
+          }
+          return List.of();
+        });
     manager.startPostprocess(nextRunId);
     assertThat(postprocessEntered.await(2, TimeUnit.SECONDS)).isTrue();
     manager.startReset(nextRunId);

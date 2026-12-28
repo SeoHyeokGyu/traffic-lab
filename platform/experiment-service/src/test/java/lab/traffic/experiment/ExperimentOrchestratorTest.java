@@ -634,11 +634,10 @@ class ExperimentOrchestratorTest {
 
     assertThat(store.findAll())
         .singleElement()
-        .satisfies(
-            d -> {
-              assertThat(d.getState()).isEqualTo(RunState.COMPLETED);
-              assertThat(d.getSummary()).isNotNull();
-            });
+        .satisfies(d -> {
+          assertThat(d.getState()).isEqualTo(RunState.COMPLETED);
+          assertThat(d.getSummary()).isNotNull();
+        });
     List<RunStore.RunTransition> transitions = store.findTransitions(runId);
     assertThat(transitions)
         .extracting(RunStore.RunTransition::from, RunStore.RunTransition::to)
@@ -719,11 +718,10 @@ class ExperimentOrchestratorTest {
         new DefaultServiceInstance(
             "ticketing-1", "ticketing-service", "127.0.0.1", server.port(), false);
     when(discovery.getInstances(anyString()))
-        .thenAnswer(
-            call ->
-                registered.get() && "ticketing-service".equals(call.getArgument(0))
-                    ? List.of(instance)
-                    : List.of());
+        .thenAnswer(call ->
+            registered.get() && "ticketing-service".equals(call.getArgument(0))
+                ? List.of(instance)
+                : List.of());
 
     newOrchestrator(fastProperties(), new RunSseHub(), discovery);
     Thread.sleep(300);

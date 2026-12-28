@@ -28,18 +28,17 @@ class SeatStore {
    * <p>실험은 한 번에 하나라 남의 행을 걱정하지 않고 TRUNCATE 한다. DELETE 와 달리 죽은 행이 남지 않아 매 실험이 같은 상태에서 시작한다.
    */
   void recreate(UUID runId, SeatLayout layout, BooleanSupplier cancelled) {
-    transaction.executeWithoutResult(
-        status -> {
-          limitLockWait();
-          jdbc.sql("TRUNCATE payment, seat_hold, seat").update();
-          for (int from = 0; from < layout.seatCount(); from += INSERT_BATCH) {
-            if (cancelled.getAsBoolean()) {
-              throw new IllegalStateException("준비 도중 정리(reset) 요청을 받아 취소했다");
-            }
-            int to = (int) Math.min((long) from + INSERT_BATCH, layout.seatCount());
-            insert(runId, IntStream.range(from, to).mapToObj(layout::seat).toArray(Seat[]::new));
-          }
-        });
+    transaction.executeWithoutResult(status -> {
+      limitLockWait();
+      jdbc.sql("TRUNCATE payment, seat_hold, seat").update();
+      for (int from = 0; from < layout.seatCount(); from += INSERT_BATCH) {
+        if (cancelled.getAsBoolean()) {
+          throw new IllegalStateException("준비 도중 정리(reset) 요청을 받아 취소했다");
+        }
+        int to = (int) Math.min((long) from + INSERT_BATCH, layout.seatCount());
+        insert(runId, IntStream.range(from, to).mapToObj(layout::seat).toArray(Seat[]::new));
+      }
+    });
   }
 
   private void insert(UUID runId, Seat[] seats) {
@@ -71,12 +70,11 @@ class SeatStore {
 
   /** 이 실험의 행만 지운다. 이미 없으면 아무 일도 하지 않는다. */
   void delete(UUID runId) {
-    transaction.executeWithoutResult(
-        status -> {
-          limitLockWait();
-          jdbc.sql("DELETE FROM payment WHERE run_id = ?").param(runId).update();
-          jdbc.sql("DELETE FROM seat_hold WHERE run_id = ?").param(runId).update();
-          jdbc.sql("DELETE FROM seat WHERE run_id = ?").param(runId).update();
-        });
+    transaction.executeWithoutResult(status -> {
+      limitLockWait();
+      jdbc.sql("DELETE FROM payment WHERE run_id = ?").param(runId).update();
+      jdbc.sql("DELETE FROM seat_hold WHERE run_id = ?").param(runId).update();
+      jdbc.sql("DELETE FROM seat WHERE run_id = ?").param(runId).update();
+    });
   }
 }

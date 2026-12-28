@@ -93,22 +93,17 @@ class RunsApiTest {
   static Stream<String[]> everyStrategy() throws IOException {
     return Stream.of(
             FakeScenarioServer.TICKETING_MANIFEST, FakeScenarioServer.SUBSCRIPTION_MANIFEST)
-        .flatMap(
-            path ->
-                read(path)
-                    .get("axes")
-                    .valueStream()
-                    .flatMap(
-                        axis ->
-                            axis.get("strategies")
-                                .valueStream()
-                                .map(
-                                    strategy ->
-                                        new String[] {
-                                          path,
-                                          axis.get("id").asString(),
-                                          strategy.get("id").asString()
-                                        })));
+        .flatMap(path ->
+            read(path)
+                .get("axes")
+                .valueStream()
+                .flatMap(axis ->
+                    axis.get("strategies")
+                        .valueStream()
+                        .map(strategy ->
+                            new String[] {
+                              path, axis.get("id").asString(), strategy.get("id").asString()
+                            })));
   }
 
   @ParameterizedTest
@@ -207,12 +202,11 @@ class RunsApiTest {
 
   @Test
   void killSwitchEngagedDuringValidateStillBlocksRegistration() throws Exception {
-    TICKETING.onRequest(
-        request -> {
-          if ("POST validate".equals(request)) {
-            orchestrator.engageKillSwitch();
-          }
-        });
+    TICKETING.onRequest(request -> {
+      if ("POST validate".equals(request)) {
+        orchestrator.engageKillSwitch();
+      }
+    });
 
     assertThat(problem(post(ticketingBody()), 409).get("detail").asString()).contains("킬 스위치");
     assertNothingRegistered();
