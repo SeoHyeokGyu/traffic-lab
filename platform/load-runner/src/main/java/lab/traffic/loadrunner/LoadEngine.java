@@ -13,6 +13,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import lab.traffic.contract.model.LoadMode;
+import lab.traffic.contract.model.LoadShape;
+import lab.traffic.contract.model.Phase;
 import lab.traffic.loadrunner.api.LoadScenario;
 import lab.traffic.loadrunner.api.MeasuredHttpClient;
 import lab.traffic.loadrunner.api.ScenarioRunContext;
@@ -165,15 +168,15 @@ public class LoadEngine {
                       Thread.currentThread().interrupt();
                       break;
                     }
-                    String phase =
-                        second <= request.rampSeconds() ? "RAMP" : resolveHoldPhase(request);
+                    Phase phase =
+                        second <= request.rampSeconds() ? Phase.RAMP : resolveHoldPhase(request);
                     postSecondMetrics(request.runId(), second, phase, bucket.snapshotAndReset());
                     lastReportedSecond.set(second);
                   }
                 });
 
     try {
-      if ("FIXED_USERS".equalsIgnoreCase(request.mode())) {
+      if (request.mode() == LoadMode.FIXED_USERS) {
         runFixedUsers(request, scenario, context, bucket, run, totalSeconds, userSequence);
       } else {
         runFixedRate(request, scenario, context, bucket, run, totalSeconds, userSequence);
@@ -301,7 +304,7 @@ public class LoadEngine {
 
   /** 부하 모양(DEADLINE_SURGE vs RAMP_HOLD)과 경과 초에 따른 초당 목표 RPS 를 계산한다. */
   private static int computeRpsForSecond(StartLoadRequest request, int second, int targetRps) {
-    if ("DEADLINE_SURGE".equalsIgnoreCase(request.shape())) {
+    if (request.shape() == LoadShape.DEADLINE_SURGE) {
       long deadlineSeconds = longSetting(request.settings(), "deadlineSeconds", 60L);
       long surgeBefore = longSetting(request.settings(), "surgeStartBeforeDeadlineSeconds", 20L);
       long normalRps = longSetting(request.settings(), "normalRps", Math.max(1L, targetRps / 5));
@@ -319,9 +322,9 @@ public class LoadEngine {
     return targetRps;
   }
 
-  /** RAMP 이후 유지 구간의 Phase 이름(SURGE 또는 HOLD)을 반환한다. */
-  private static String resolveHoldPhase(StartLoadRequest request) {
-    return "DEADLINE_SURGE".equalsIgnoreCase(request.shape()) ? "SURGE" : "HOLD";
+  /** RAMP 이후 유지 구간의 Phase(SURGE 또는 HOLD)를 반환한다. */
+  private static Phase resolveHoldPhase(StartLoadRequest request) {
+    return request.shape() == LoadShape.DEADLINE_SURGE ? Phase.SURGE : Phase.HOLD;
   }
 
   /** 시나리오 설정 맵에서 정수 값을 읽으며, 없거나 숫자가 아니면 기본값을 사용한다. */
@@ -338,7 +341,7 @@ public class LoadEngine {
 
   /** 1초 버킷 스냅샷을 계약 MetricSample JSON 형식으로 변환해 experiment-service 에 전송한다. */
   private void postSecondMetrics(
-      UUID runId, int second, String phase, SecondBucket.BucketSnapshot snapshot) {
+      UUID runId, int second, Phase phase, SecondBucket.BucketSnapshot snapshot) {
     long total =
         snapshot.success() + snapshot.rejected() + snapshot.contention() + snapshot.failure();
     double errorRate = total == 0 ? 0.0 : (double) snapshot.failure() / total;
@@ -349,7 +352,7 @@ public class LoadEngine {
         Map.ofEntries(
             Map.entry("runId", runId),
             Map.entry("second", second),
-            Map.entry("phase", phase),
+            Map.entry("phase", phase.getValue()),
             Map.entry("faultActive", false),
             Map.entry(
                 "outcomes",
@@ -400,8 +403,8 @@ public class LoadEngine {
       String scenarioId,
       String axisId,
       String strategyId,
-      String mode,
-      String shape,
+      LoadMode mode,
+      LoadShape shape,
       Integer requestsPerSecond,
       int virtualUsers,
       int rampSeconds,

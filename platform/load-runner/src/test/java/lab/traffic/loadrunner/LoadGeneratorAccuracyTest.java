@@ -11,6 +11,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import lab.traffic.contract.model.LoadMode;
+import lab.traffic.contract.model.LoadShape;
 import lab.traffic.loadrunner.api.HttpMethod;
 import lab.traffic.loadrunner.api.LoadRequest;
 import lab.traffic.loadrunner.api.Outcome;
@@ -62,8 +64,8 @@ class LoadGeneratorAccuracyTest {
               "subscription",
               "intake",
               "direct-db",
-              "FIXED_RATE",
-              "RAMP_HOLD",
+              LoadMode.FIXED_RATE,
+              LoadShape.RAMP_HOLD,
               20,
               1,
               0,
