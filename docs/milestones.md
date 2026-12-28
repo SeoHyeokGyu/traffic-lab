@@ -228,6 +228,11 @@ gantt
 
 **변경 기록:**
 - 4주차(B): S-06 실행 이력(페이지네이션 · 기간/실행자/녹화 필터 · 반복 묶음 접기/펼치기)과 S-05 결과 상세(시나리오 지표 요약 · 같은 조건으로 재실행 · 비교 링크)를 보강함
+- 2026-12-28 (B):
+  - S-05 결과 상세(`RunDetailPage.tsx`)에 AI 분석용 JSON 복사·다운로드(`aiReportExport.ts`) 추가 (PR #63)
+  - `subscription-service`의 `reset` 점유 해제(UUID 값 비교 · 해제 순서 보강), RFC 9457 `problemdetails` 활성화, 단계별 1줄 요약 로그(`run_summary`), HTTP(`MockMvc`) 4종 전략 연속 실행 테스트 추가 (PR #56, #57, #61, #62, #63)
+  - `platform/load-runner`에서 `:platform:scenario-contract`의 계약 enum(`LoadMode`, `LoadShape`, `Phase`) 직접 사용 (PR #65)
+  - `google-java-format` `2.0.0` 업그레이드 및 전체 Java 포매팅 반영 (PR #64)
 
 ## M5. 관측 · 검증 (11~12주차)
 
