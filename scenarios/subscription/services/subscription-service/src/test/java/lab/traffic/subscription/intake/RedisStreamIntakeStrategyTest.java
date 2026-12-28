@@ -230,4 +230,49 @@ class RedisStreamIntakeStrategyTest {
     fastStrategy.awaitFlush(runId);
     assertThat(Thread.interrupted()).isTrue();
   }
+
+  @SuppressWarnings("unchecked")
+  @Test
+  void startsMultipleWorkersAndStopsAllOnReset() throws Exception {
+    RedisStreamIntakeStrategy multiWorkerStrategy =
+        new RedisStreamIntakeStrategy(
+            provider,
+            repository,
+            new SubscriptionMetrics(new SimpleMeterRegistry()),
+            java.time.Duration.ofMillis(50),
+            3);
+    when(provider.getIfAvailable()).thenReturn(redisTemplate);
+    CountDownLatch allWorkersReading = new CountDownLatch(3);
+    when(streamOps.read(any(Consumer.class), any(StreamReadOptions.class), any(StreamOffset.class)))
+        .thenAnswer(inv -> {
+          allWorkersReading.countDown();
+          try {
+            Thread.sleep(10);
+          } catch (InterruptedException ignored) {
+          }
+          return List.of();
+        });
+
+    UUID runId = UUID.randomUUID();
+    ActiveRunContext context =
+        new ActiveRunContext(
+            runId,
+            "redis-stream",
+            "single-batch",
+            1000L,
+            10L,
+            10_000L,
+            OffsetDateTime.now().plusSeconds(60),
+            10L,
+            3,
+            100,
+            100,
+            100L,
+            100,
+            4);
+
+    multiWorkerStrategy.start(context);
+    assertThat(allWorkersReading.await(2, TimeUnit.SECONDS)).isTrue();
+    multiWorkerStrategy.reset(runId);
+  }
 }

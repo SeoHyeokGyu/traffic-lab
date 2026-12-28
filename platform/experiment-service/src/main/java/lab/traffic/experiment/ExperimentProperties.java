@@ -31,12 +31,15 @@ public record ExperimentProperties(
     @DefaultValue("30s") Duration verifyGrace,
     @DefaultValue("1m") Duration verifyTimeout,
     @DefaultValue("1m") Duration resetTimeout,
-    @DefaultValue("2m") Duration abandonedCleanupTimeout) {
+    @DefaultValue("2m") Duration abandonedCleanupTimeout,
+    @DefaultValue("http://prometheus:9090") String prometheusUrl) {
 
   public ExperimentProperties {
-    loadRunnerUrl =
-        loadRunnerUrl.endsWith("/")
-            ? loadRunnerUrl.substring(0, loadRunnerUrl.length() - 1)
-            : loadRunnerUrl;
+    loadRunnerUrl = stripTrailingSlash(loadRunnerUrl);
+    prometheusUrl = prometheusUrl == null ? "" : stripTrailingSlash(prometheusUrl);
+  }
+
+  private static String stripTrailingSlash(String url) {
+    return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
   }
 }
