@@ -1,5 +1,5 @@
-import { AlertTriangle, CheckCircle2, Info, Play } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, CheckCircle2, Info, Loader2, Play } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { apiClient } from '../api/client';
 import type {
@@ -46,9 +46,13 @@ export function NewRunPage() {
 
   const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
   const [detail, setDetail] = useState<ScenarioDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [switching, setSwitching] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
+
+  const scenarioCacheRef = useRef<Map<string, ScenarioDetail>>(new Map());
+  const hasLoadedDetailRef = useRef(false);
 
   // 전략 선택
   const [axisId, setAxisId] = useState('');
@@ -70,66 +74,108 @@ export function NewRunPage() {
   // 장애 조건 주입 (선택)
   const [faults, setFaults] = useState<FaultCondition[]>([]);
 
+  const applyScenarioDetail = useCallback(
+    (current: ScenarioDetail) => {
+      const firstAxis = current.manifest.axes[0];
+      if (rerunFrom) {
+        setAxisId(rerunFrom.strategy.axisId);
+        setStrategyId(rerunFrom.strategy.strategyId);
+        setMode(rerunFrom.settings.load.mode);
+        setShape(rerunFrom.settings.load.shape);
+        if (rerunFrom.settings.load.requestsPerSecond !== undefined) {
+          setRequestsPerSecond(rerunFrom.settings.load.requestsPerSecond);
+        }
+        setVirtualUsers(rerunFrom.settings.load.virtualUsers);
+        setRampSeconds(rerunFrom.settings.load.rampSeconds);
+        setHoldSeconds(rerunFrom.settings.load.holdSeconds);
+        setThinkTimeMillis(rerunFrom.settings.load.thinkTimeMillis);
+
+        const restored: Record<string, string | number> = {};
+        for (const [k, v] of Object.entries(rerunFrom.settings.settings ?? {})) {
+          if (typeof v === 'number' || typeof v === 'string') {
+            restored[k] = v;
+          }
+        }
+        setScenarioSettings(restored);
+        setFaults(rerunFrom.faults ?? []);
+      } else {
+        if (firstAxis) {
+          setAxisId(firstAxis.id);
+          setStrategyId(firstAxis.strategies[0]?.id ?? '');
+        }
+        setShape(current.manifest.loadShapes[0] ?? 'RAMP_HOLD');
+
+        const defaults: Record<string, string | number> = {};
+        for (const item of current.manifest.settings) {
+          if (typeof item.defaultValue === 'number' || typeof item.defaultValue === 'string') {
+            defaults[item.id] = item.defaultValue;
+          }
+        }
+        setScenarioSettings(defaults);
+        setFaults([]);
+      }
+      setSubmitError(null);
+    },
+    [rerunFrom],
+  );
+
+  // 시나리오 목록은 마운트 시 한 번만 조회한다.
   useEffect(() => {
     let cancelled = false;
-    async function load() {
-      setLoading(true);
-      const [list, current] = await Promise.all([
-        apiClient.listScenarios(),
-        apiClient.getScenario(scenarioId),
-      ]);
-      if (cancelled) return;
-      setScenarios(list);
-      setDetail(current);
-
-      if (current) {
-        const firstAxis = current.manifest.axes[0];
-        if (rerunFrom) {
-          setAxisId(rerunFrom.strategy.axisId);
-          setStrategyId(rerunFrom.strategy.strategyId);
-          setMode(rerunFrom.settings.load.mode);
-          setShape(rerunFrom.settings.load.shape);
-          if (rerunFrom.settings.load.requestsPerSecond !== undefined) {
-            setRequestsPerSecond(rerunFrom.settings.load.requestsPerSecond);
-          }
-          setVirtualUsers(rerunFrom.settings.load.virtualUsers);
-          setRampSeconds(rerunFrom.settings.load.rampSeconds);
-          setHoldSeconds(rerunFrom.settings.load.holdSeconds);
-          setThinkTimeMillis(rerunFrom.settings.load.thinkTimeMillis);
-
-          const restored: Record<string, string | number> = {};
-          for (const [k, v] of Object.entries(rerunFrom.settings.settings ?? {})) {
-            if (typeof v === 'number' || typeof v === 'string') {
-              restored[k] = v;
-            }
-          }
-          setScenarioSettings(restored);
-          setFaults(rerunFrom.faults ?? []);
-        } else {
-          if (firstAxis) {
-            setAxisId(firstAxis.id);
-            setStrategyId(firstAxis.strategies[0]?.id ?? '');
-          }
-          setShape(current.manifest.loadShapes[0] ?? 'RAMP_HOLD');
-
-          const defaults: Record<string, string | number> = {};
-          for (const item of current.manifest.settings) {
-            if (typeof item.defaultValue === 'number' || typeof item.defaultValue === 'string') {
-              defaults[item.id] = item.defaultValue;
-            }
-          }
-          setScenarioSettings(defaults);
-          setFaults([]);
-        }
-        setSubmitError(null);
+    async function loadScenarios() {
+      const list = await apiClient.listScenarios();
+      if (!cancelled) {
+        setScenarios(list);
       }
-      setLoading(false);
     }
-    void load();
+    void loadScenarios();
     return () => {
       cancelled = true;
     };
-  }, [scenarioId, rerunFrom]);
+  }, []);
+
+  useEffect(() => {
+    const cached = scenarioCacheRef.current.get(scenarioId);
+    if (cached) {
+      hasLoadedDetailRef.current = true;
+      setDetail(cached);
+      applyScenarioDetail(cached);
+      setInitialLoading(false);
+      setSwitching(false);
+      return;
+    }
+
+    let cancelled = false;
+    async function loadDetail() {
+      if (hasLoadedDetailRef.current) {
+        setSwitching(true);
+      } else {
+        setInitialLoading(true);
+      }
+
+      try {
+        const current = await apiClient.getScenario(scenarioId);
+        if (cancelled) return;
+        if (current) {
+          scenarioCacheRef.current.set(scenarioId, current);
+          hasLoadedDetailRef.current = true;
+          setDetail(current);
+          applyScenarioDetail(current);
+        } else {
+          setDetail(null);
+        }
+      } finally {
+        if (!cancelled) {
+          setInitialLoading(false);
+          setSwitching(false);
+        }
+      }
+    }
+    void loadDetail();
+    return () => {
+      cancelled = true;
+    };
+  }, [scenarioId, applyScenarioDetail]);
 
   const selectedAxis = useMemo(
     () => detail?.manifest.axes.find((a) => a.id === axisId) ?? detail?.manifest.axes[0],
@@ -394,7 +440,7 @@ export function NewRunPage() {
     }
   }
 
-  if (loading) {
+  if (initialLoading) {
     return (
       <div className="mx-auto max-w-6xl animate-pulse space-y-4">
         <div className="h-20 rounded-xl bg-slate-900" />
@@ -415,36 +461,82 @@ export function NewRunPage() {
 
   return (
     <form onSubmit={handleSubmit} className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <span className="inline-flex items-center rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono text-xs text-indigo-300">
-            S-03 · EXPERIMENT SETTINGS
-          </span>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-white">실험 설정</h1>
-          <p className="mt-1 text-sm text-slate-400">
-            시나리오 전략과 공통 부하 조건을 입력하고 대기열에 실행을 등록합니다.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {scenarios.map((item) => (
-            <button
-              key={item.scenarioId}
-              type="button"
-              onClick={() => navigate(`/scenarios/${item.scenarioId}/new`)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                item.scenarioId === detail.manifest.scenarioId
-                  ? 'bg-indigo-500 text-white'
-                  : 'border border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-700'
-              }`}
-            >
-              {item.name}
-            </button>
-          ))}
-        </div>
+      <div>
+        <span className="inline-flex items-center rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 font-mono text-xs text-indigo-300">
+          S-03 · EXPERIMENT SETTINGS
+        </span>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-white">
+          실험 설정 — {detail.manifest.name}
+        </h1>
+        <p className="mt-1 text-sm text-slate-400">
+          시나리오 전략과 공통 부하 조건을 입력하고 대기열에 실행을 등록합니다.
+        </p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      {/* 0. 대상 시나리오 선택 */}
+      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-white">0. 대상 시나리오</h2>
+            <p className="mt-1 text-xs text-slate-400">
+              실험할 시나리오를 선택하면 해당 시나리오의 전략과 기본 설정이 불러와집니다.
+            </p>
+          </div>
+          {switching && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-xs text-indigo-300">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              시나리오 불러오는 중...
+            </span>
+          )}
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {scenarios.map((item) => {
+            const selected = item.scenarioId === detail.manifest.scenarioId;
+            return (
+              <button
+                key={item.scenarioId}
+                type="button"
+                onClick={() => navigate(`/scenarios/${item.scenarioId}/new`)}
+                className={`rounded-xl border p-4 text-left transition ${
+                  selected
+                    ? 'border-indigo-500 bg-indigo-500/15 ring-1 ring-indigo-500/40'
+                    : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-sm font-semibold text-white">{item.name}</span>
+                  {selected && (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-medium text-indigo-200">
+                      <CheckCircle2 className="h-3 w-3 text-indigo-400" />
+                      선택됨
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-slate-400">{item.problemType}</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-medium ${
+                      item.available
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : 'bg-rose-500/15 text-rose-300'
+                    }`}
+                  >
+                    {item.available ? '실행 가능' : '서비스 중지'}
+                  </span>
+                  <span className="text-slate-400">전략 {item.strategyCount}종 제공</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <div
+        className={`grid gap-6 transition-opacity lg:grid-cols-3 ${
+          switching ? 'pointer-events-none opacity-60' : ''
+        }`}
+      >
         <div className="space-y-6 lg:col-span-2">
           {rerunFrom && (
             <div className="flex items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-3 text-xs text-indigo-200">
@@ -782,7 +874,12 @@ export function NewRunPage() {
         {/* 우측 요약 및 실행 패널 */}
         <aside className="space-y-4">
           <div className="sticky top-24 rounded-xl border border-slate-800 bg-slate-900/80 p-5">
-            <h3 className="text-sm font-semibold text-white">실행 요약</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-white">실행 요약</h3>
+              <span className="rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-xs font-medium text-indigo-200">
+                {detail.manifest.name}
+              </span>
+            </div>
 
             <dl className="mt-4 space-y-3 text-sm">
               <div className="flex justify-between gap-2">
