@@ -55,6 +55,7 @@ images_published() (
   if [[ -f infra/.env ]]; then ln -s "$REPO_DIR/infra/.env" "$dir/infra/.env" || exit 2; fi
   cd "$dir/infra" || exit 2
   export IMAGE_REGISTRY IMAGE_TAG="${1:0:12}"
+  eval "$("$REPO_DIR/infra/deploy/service-image-tags.sh" "$1")" || exit 2
   images="$(docker compose config --images)" || exit 2
   images="$(grep "^${IMAGE_REGISTRY}/" <<<"$images" | sort -u)" \
     || { echo "deploy: no ${IMAGE_REGISTRY} images in the Compose files of ${1:0:12}" >&2; exit 2; }
@@ -144,6 +145,7 @@ IMAGE_TAG="${HEAD_SHA:0:12}"
 # 파일 하나만 마운트한 설정은 내용이 바뀌어도 Compose 가 컨테이너를 다시 만들지 않는다. 내용의 해시를 라벨에 넣어 다시 만들게 한다.
 PROMETHEUS_CONFIG_HASH="$(git rev-parse HEAD:infra/prometheus/prometheus.yml)"
 export IMAGE_TAG IMAGE_REGISTRY PROMETHEUS_CONFIG_HASH
+eval "$("$REPO_DIR/infra/deploy/service-image-tags.sh" HEAD)"
 
 echo "deploy: $(git log -1 --format='%h %s')"
 
@@ -160,10 +162,12 @@ echo "$HEAD_SHA" >"${DEPLOYED_FILE}.tmp"
 mv -f "${DEPLOYED_FILE}.tmp" "$DEPLOYED_FILE"
 "${COMPOSE[@]}" ps --format '{{.Name}}\t{{.Image}}\t{{.Status}}'
 
-# 서비스마다 최근 KEEP_TAGS 개 태그만 남긴다. dev 와 지금 쓰는 태그는 지우지 않는다.
+# 서비스마다 최근 KEEP_TAGS 개 태그만 남긴다. dev 와 현재 활성 태그는 지우지 않는다.
+active_images="$("${COMPOSE[@]}" config --images)"
 for repository in $(docker images --format '{{.Repository}}' | grep "^${IMAGE_REGISTRY}/" | sort -u); do
+  active_tag="$(grep "^${repository}:" <<<"$active_images" | head -n 1 | awk -F: '{print $NF}')"
   docker images "$repository" --format '{{.Tag}}' \
-    | grep -vx -e dev -e "$IMAGE_TAG" \
+    | grep -vx -e dev -e "$IMAGE_TAG" ${active_tag:+-e "$active_tag"} \
     | tail -n +"$KEEP_TAGS" \
     | xargs -r -I{} docker rmi "$repository:{}" >/dev/null || true
 done

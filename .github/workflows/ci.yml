@@ -41,9 +41,11 @@ jobs:
       images: ${{ steps.images.outputs.services }}
       tag: ${{ steps.images.outputs.tag }}
     steps:
-      # push 는 git 으로 비교하므로 저장소가 필요하다(PR 은 API 로 비교한다). 이미지 목록도 Compose 파일을 읽는다.
+      # push 는 git 으로 비교하므로 저장소가 필요하다(PR 은 API 로 비교한다). 이미지 목록도 Compose 파일을 읽고 서비스별 마지막 변경 커밋을 찾는다.
       - uses: actions/checkout@v7
         if: github.event_name != 'pull_request'
+        with:
+          fetch-depth: 0
       - uses: dorny/paths-filter@v4
         id: filter
         if: github.event_name != 'workflow_dispatch'
@@ -70,10 +72,28 @@ jobs:
         run: echo "deploy=$DEPLOY" >> "$GITHUB_OUTPUT"
       - id: images
         if: steps.deploy.outputs.deploy == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          services="$(docker compose -f infra/compose.yaml --profile '*' config --no-interpolate --format json \
-            | jq -c '[.services | to_entries[] | select(.value.build)
-                      | {service: .key, dockerfile: .value.build.dockerfile, module: (.value.build.args.MODULE // "")}]')"
+          tags_json="$(infra/deploy/service-image-tags.sh --json "${GITHUB_SHA}")"
+          echo "service_tags=$tags_json"
+          all_services="$(docker compose -f infra/compose.yaml --profile '*' config --no-interpolate --format json \
+            | jq -c --argjson tags "$tags_json" \
+              '[.services | to_entries[] | select(.value.build)
+                | {service: .key, dockerfile: .value.build.dockerfile, module: (.value.build.args.MODULE // ""), tag: ($tags[.key] // "'"${GITHUB_SHA::12}"'")} ]')"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            services="$all_services"
+          else
+            services="$(echo "$all_services" | jq -c '.[]' | while read -r item; do
+              svc="$(echo "$item" | jq -r '.service')"
+              tag="$(echo "$item" | jq -r '.tag')"
+              if timeout 20 docker manifest inspect "${IMAGE_REGISTRY}/${svc}:${tag}" >/dev/null 2>&1; then
+                echo "skip: ${svc}:${tag} already exists in GHCR" >&2
+              else
+                echo "$item"
+              fi
+            done | jq -sc '.')"
+          fi
           echo "$services" | jq .
           echo "services=$services" >> "$GITHUB_OUTPUT"
           echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
@@ -262,7 +282,7 @@ jobs:
   # 서버가 ARM 이라 ARM 러너에서 linux/arm64 로 빌드한다(QEMU 없음).
   images:
     needs: changes
-    if: needs.changes.outputs.deploy == 'true'
+    if: needs.changes.outputs.deploy == 'true' && needs.changes.outputs.images != '[]'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     permissions:
@@ -289,9 +309,9 @@ jobs:
           platforms: linux/arm64
           push: true
           provenance: false
-          tags: ${{ env.IMAGE_REGISTRY }}/${{ matrix.service }}:${{ needs.changes.outputs.tag }}
+          tags: ${{ env.IMAGE_REGISTRY }}/${{ matrix.service }}:${{ matrix.tag }}
           labels: |
-            lab.traffic.commit=${{ needs.changes.outputs.tag }}
+            lab.traffic.commit=${{ matrix.tag }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.service }}

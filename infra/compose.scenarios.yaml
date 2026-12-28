@@ -34,9 +34,11 @@ services:
     <<: *target-service
     build:
       <<: *target-build
+      labels:
+        lab.traffic.commit: ${TICKETING_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-dev}}
       args:
         MODULE: scenarios/ticketing/services/ticketing-service
-    image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/ticketing-service:${IMAGE_TAG:-dev}
+    image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/ticketing-service:${TICKETING_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-dev}}
     environment:
       TICKETING_DB_PASSWORD: ${TICKETING_DB_PASSWORD:?infra/.env 에 TICKETING_DB_PASSWORD 를 넣는다}
 
@@ -45,9 +47,11 @@ services:
     <<: *target-service
     build:
       <<: *target-build
+      labels:
+        lab.traffic.commit: ${SUBSCRIPTION_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-dev}}
       args:
         MODULE: scenarios/subscription/services/subscription-service
-    image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/subscription-service:${IMAGE_TAG:-dev}
+    image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/subscription-service:${SUBSCRIPTION_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-dev}}
     depends_on:
       discovery-server:
         condition: service_healthy
