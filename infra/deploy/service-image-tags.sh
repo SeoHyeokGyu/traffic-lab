@@ -10,8 +10,9 @@ if [[ "${1:-}" == "--json" ]]; then
   shift
 fi
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REF="${1:-HEAD}"
-REF_SHA="$(git rev-parse --verify "${REF}^{commit}")"
+REF_SHA="$(git -C "$REPO_ROOT" rev-parse --verify "${REF}^{commit}")"
 FALLBACK_TAG="${REF_SHA:0:12}"
 
 COMMON_SPRING_PATHS=(
@@ -37,7 +38,7 @@ SERVICES=(
 
 tag_for_paths() {
   local sha
-  sha="$(git log -1 --format=%H "$REF_SHA" -- "$@" 2>/dev/null || true)"
+  sha="$(git -C "$REPO_ROOT" log -1 --format=%H "$REF_SHA" -- "$@" 2>/dev/null || true)"
   if [[ -n "$sha" ]]; then
     echo "${sha:0:12}"
   else
