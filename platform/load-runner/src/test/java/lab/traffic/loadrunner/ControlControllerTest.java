@@ -8,6 +8,8 @@ import static org.mockito.Mockito.when;
 
 import java.util.Map;
 import java.util.UUID;
+import lab.traffic.contract.model.LoadMode;
+import lab.traffic.contract.model.LoadShape;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 
@@ -28,8 +30,8 @@ class ControlControllerTest {
                 "subscription",
                 "intake",
                 "direct-db",
-                "FIXED_RATE",
-                "DEADLINE_SURGE",
+                LoadMode.FIXED_RATE,
+                LoadShape.DEADLINE_SURGE,
                 10,
                 0,
                 0,
