@@ -54,11 +54,10 @@ class RunPlannerTest {
   void rejectsStrategiesThatAreNotImplementedYet(String axisId, String strategyId) {
     assertThat(planner.validate(settings(axisId, strategyId, Map.of())))
         .singleElement()
-        .satisfies(
-            error -> {
-              assertThat(error.getField()).isEqualTo("strategy.strategyId");
-              assertThat(error.getMessage()).contains("아직 구현하지 않은", strategyId);
-            });
+        .satisfies(error -> {
+          assertThat(error.getField()).isEqualTo("strategy.strategyId");
+          assertThat(error.getMessage()).contains("아직 구현하지 않은", strategyId);
+        });
   }
 
   @Test

@@ -90,12 +90,11 @@ class LoadGeneratorAccuracyTest {
           new HttpMeasuredClient(HttpClient.newHttpClient(), baseUrl, bucket);
       long scheduledNanos = System.nanoTime() - 120_000_000L;
       ScopedValue.where(HttpMeasuredClient.SCHEDULED_START_NANOS, scheduledNanos)
-          .run(
-              () ->
-                  client.execute(
-                      new LoadRequest(
-                          HttpMethod.GET, "/slow", Map.of(), null, RequestKind.PRIMARY, null),
-                      r -> Outcome.SUCCESS));
+          .run(() ->
+              client.execute(
+                  new LoadRequest(
+                      HttpMethod.GET, "/slow", Map.of(), null, RequestKind.PRIMARY, null),
+                  r -> Outcome.SUCCESS));
       assertThat(bucket.snapshotAndReset().p99()).isGreaterThanOrEqualTo(140.0);
     } finally {
       server.stop(0);

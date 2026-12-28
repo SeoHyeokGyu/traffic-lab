@@ -213,14 +213,13 @@ class KafkaIntakeStrategyTest {
     String payload =
         tools.jackson.databind.json.JsonMapper.builder().build().writeValueAsString(order);
     Thread.ofVirtual()
-        .start(
-            () -> {
-              try {
-                Thread.sleep(20);
-              } catch (InterruptedException ignored) {
-              }
-              drainingConsumer.onMessages(List.of(payload));
-            });
+        .start(() -> {
+          try {
+            Thread.sleep(20);
+          } catch (InterruptedException ignored) {
+          }
+          drainingConsumer.onMessages(List.of(payload));
+        });
     drainingConsumer.awaitFlush(runId);
     assertThat(drainingConsumer.pendingCount()).isZero();
 

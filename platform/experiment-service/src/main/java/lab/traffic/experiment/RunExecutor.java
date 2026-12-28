@@ -269,11 +269,10 @@ final class RunExecutor {
                   s -> s.getState() != TaskState.RUNNING,
                   deadline,
                   this::checkpoint)
-              .orElseThrow(
-                  () ->
-                      RunEnded.failed(
-                          CodeEnum.PREPARE_FAILED,
-                          "데이터 준비가 제한 시간(" + properties.prepareTimeout() + ") 안에 끝나지 않았습니다."));
+              .orElseThrow(() ->
+                  RunEnded.failed(
+                      CodeEnum.PREPARE_FAILED,
+                      "데이터 준비가 제한 시간(" + properties.prepareTimeout() + ") 안에 끝나지 않았습니다."));
       if (status.getState() == TaskState.FAILED) {
         throw RunEnded.failed(CodeEnum.PREPARE_FAILED, "데이터 준비 실패: " + status.getMessage());
       }
@@ -346,11 +345,10 @@ final class RunExecutor {
                   s -> s.getState() != TaskState.RUNNING,
                   deadline,
                   this::checkpoint)
-              .orElseThrow(
-                  () ->
-                      RunEnded.failed(
-                          CodeEnum.POSTPROCESS_TIMEOUT,
-                          "후처리가 제한 시간(" + timeout.toSeconds() + "초) 안에 끝나지 않았습니다."));
+              .orElseThrow(() ->
+                  RunEnded.failed(
+                      CodeEnum.POSTPROCESS_TIMEOUT,
+                      "후처리가 제한 시간(" + timeout.toSeconds() + "초) 안에 끝나지 않았습니다."));
       if (status.getState() == TaskState.FAILED) {
         throw RunEnded.failed(CodeEnum.LOAD_ERROR, "후처리 실패: " + status.getMessage());
       }
@@ -397,11 +395,10 @@ final class RunExecutor {
                   s -> s.getState() != TaskState.RUNNING,
                   deadline,
                   this::checkpoint)
-              .orElseThrow(
-                  () ->
-                      RunEnded.failed(
-                          CodeEnum.VERIFY_ERROR,
-                          "정합성 검증이 제한 시간(" + properties.verifyTimeout() + ") 안에 끝나지 않았습니다."));
+              .orElseThrow(() ->
+                  RunEnded.failed(
+                      CodeEnum.VERIFY_ERROR,
+                      "정합성 검증이 제한 시간(" + properties.verifyTimeout() + ") 안에 끝나지 않았습니다."));
       if (status.getState() == TaskState.FAILED) {
         throw RunEnded.failed(CodeEnum.VERIFY_ERROR, "정합성 검증 실패: " + status.getMessage());
       }

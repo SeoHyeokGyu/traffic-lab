@@ -60,12 +60,10 @@ class EqualAllocationCalculatorTest {
 
     assertThat(first.stream().mapToLong(AllocationRecord::allocatedShares).sum()).isEqualTo(11);
     assertThat(first)
-        .allSatisfy(
-            r -> {
-              assertThat(r.allocatedShares()).isLessThanOrEqualTo(r.requestedQuantity());
-              assertThat(r.refundAmount())
-                  .isEqualTo(r.depositAmount() - r.allocatedShares() * 10_000);
-            });
+        .allSatisfy(r -> {
+          assertThat(r.allocatedShares()).isLessThanOrEqualTo(r.requestedQuantity());
+          assertThat(r.refundAmount()).isEqualTo(r.depositAmount() - r.allocatedShares() * 10_000);
+        });
     assertThat(first)
         .extracting(AllocationRecord::allocatedShares)
         .containsExactlyElementsOf(second.stream().map(AllocationRecord::allocatedShares).toList());

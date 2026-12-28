@@ -108,15 +108,14 @@ public class SubscriptionRepository {
             ORDER BY subscription_id
             """)
         .param("runId", runId)
-        .query(
-            (rs, rowNum) ->
-                new SubscriptionOrder(
-                    rs.getObject("subscription_id", UUID.class),
-                    rs.getObject("run_id", UUID.class),
-                    rs.getString("user_id"),
-                    rs.getLong("quantity"),
-                    rs.getLong("deposit_amount"),
-                    rs.getObject("received_at", OffsetDateTime.class)))
+        .query((rs, rowNum) ->
+            new SubscriptionOrder(
+                rs.getObject("subscription_id", UUID.class),
+                rs.getObject("run_id", UUID.class),
+                rs.getString("user_id"),
+                rs.getLong("quantity"),
+                rs.getLong("deposit_amount"),
+                rs.getObject("received_at", OffsetDateTime.class)))
         .list();
   }
 

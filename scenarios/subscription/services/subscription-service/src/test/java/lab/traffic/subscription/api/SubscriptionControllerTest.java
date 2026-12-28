@@ -171,10 +171,9 @@ class SubscriptionControllerTest {
     when(lifecycleManager.activeContext()).thenReturn(Optional.of(ctx));
     when(lifecycleManager.activeIntakeStrategy()).thenReturn(intake);
 
-    assertThatThrownBy(
-            () ->
-                controller.subscribe(
-                    new SubscriptionController.SubscribeRequest(UUID.randomUUID(), "user-1", 5)))
+    assertThatThrownBy(() ->
+            controller.subscribe(
+                new SubscriptionController.SubscribeRequest(UUID.randomUUID(), "user-1", 5)))
         .isInstanceOf(IllegalStateException.class);
 
     var retry =

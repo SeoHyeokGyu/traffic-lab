@@ -193,12 +193,11 @@ class RunLifecycleTest extends TicketingServiceTestBase {
     UUID next = UUID.randomUUID();
     Response nextPrepare = startPrepare(next, settings("no-lock", Map.of()));
 
-    assertSoftly(
-        softly -> {
-          softly.assertThat(status.body()).containsEntry("state", "FAILED");
-          softly.assertThat(latePrepare.code()).isEqualTo(409);
-          softly.assertThat(nextPrepare.code()).isEqualTo(202);
-        });
+    assertSoftly(softly -> {
+      softly.assertThat(status.body()).containsEntry("state", "FAILED");
+      softly.assertThat(latePrepare.code()).isEqualTo(409);
+      softly.assertThat(nextPrepare.code()).isEqualTo(202);
+    });
     assertThat(awaitTask(next, "prepare")).containsEntry("state", "SUCCEEDED");
     assertThat(count("seat", failed)).isZero();
   }
@@ -319,9 +318,9 @@ class RunLifecycleTest extends TicketingServiceTestBase {
   private boolean truncateIsWaiting() {
     return jdbc.sql(
                 """
-            SELECT count(*) FROM pg_stat_activity
-            WHERE wait_event_type = 'Lock' AND query LIKE 'TRUNCATE%'
-            """)
+                SELECT count(*) FROM pg_stat_activity
+                WHERE wait_event_type = 'Lock' AND query LIKE 'TRUNCATE%'
+                """)
             .query(Long.class)
             .single()
         == 1;

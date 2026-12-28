@@ -67,41 +67,38 @@ final class RunMonitor {
    * @return 실제로 풀린 좌석 수
    */
   private int releaseExpired() {
-    return transaction.execute(
-        status -> {
-          // 결제가 잡고 있는 점유는 건너뛴다. 결제가 이기면 만료할 것이 없고, 되돌려지면 다음 주기에 만료한다.
-          List<ExpiredHold> expired =
-              jdbc.sql(
-                      """
-                      UPDATE seat_hold SET status = 'EXPIRED', expired_at = statement_timestamp()
-                      WHERE hold_id IN (
-                        SELECT hold_id FROM seat_hold
-                        WHERE run_id = ? AND status = 'HELD' AND expires_at <= statement_timestamp()
-                        FOR UPDATE SKIP LOCKED)
-                      RETURNING hold_id, seat_id
-                      """)
-                  .param(run.id())
-                  .query(
-                      (rs, row) ->
-                          new ExpiredHold(
-                              rs.getObject("hold_id", UUID.class), rs.getString("seat_id")))
-                  .list();
-          if (expired.isEmpty()) {
-            return 0;
-          }
-          // 판매됐거나 다른 점유가 차지한 좌석은 풀지 않는다.
-          return jdbc.sql(
+    return transaction.execute(status -> {
+      // 결제가 잡고 있는 점유는 건너뛴다. 결제가 이기면 만료할 것이 없고, 되돌려지면 다음 주기에 만료한다.
+      List<ExpiredHold> expired =
+          jdbc.sql(
                   """
-                  UPDATE seat SET status = 'AVAILABLE', current_hold_id = NULL,
-                                  version = version + 1, updated_at = statement_timestamp()
-                  WHERE run_id = ? AND seat_id = ANY (?) AND status = 'HELD'
-                    AND current_hold_id = ANY (?)
+                  UPDATE seat_hold SET status = 'EXPIRED', expired_at = statement_timestamp()
+                  WHERE hold_id IN (
+                    SELECT hold_id FROM seat_hold
+                    WHERE run_id = ? AND status = 'HELD' AND expires_at <= statement_timestamp()
+                    FOR UPDATE SKIP LOCKED)
+                  RETURNING hold_id, seat_id
                   """)
               .param(run.id())
-              .param(expired.stream().map(ExpiredHold::seatId).toArray(String[]::new))
-              .param(expired.stream().map(ExpiredHold::holdId).toArray(UUID[]::new))
-              .update();
-        });
+              .query((rs, row) ->
+                  new ExpiredHold(rs.getObject("hold_id", UUID.class), rs.getString("seat_id")))
+              .list();
+      if (expired.isEmpty()) {
+        return 0;
+      }
+      // 판매됐거나 다른 점유가 차지한 좌석은 풀지 않는다.
+      return jdbc.sql(
+              """
+              UPDATE seat SET status = 'AVAILABLE', current_hold_id = NULL,
+                              version = version + 1, updated_at = statement_timestamp()
+              WHERE run_id = ? AND seat_id = ANY (?) AND status = 'HELD'
+                AND current_hold_id = ANY (?)
+              """)
+          .param(run.id())
+          .param(expired.stream().map(ExpiredHold::seatId).toArray(String[]::new))
+          .param(expired.stream().map(ExpiredHold::holdId).toArray(UUID[]::new))
+          .update();
+    });
   }
 
   private Sales readSales() {

@@ -104,10 +104,8 @@ public class ExperimentOrchestrator {
     ScenarioDetail scenario =
         Optional.ofNullable(request.getScenarioId())
             .flatMap(scenarioRegistry::getScenario)
-            .orElseThrow(
-                () ->
-                    problem(
-                        HttpStatus.BAD_REQUEST, "실행 가능한 시나리오가 아닙니다: " + request.getScenarioId()));
+            .orElseThrow(() ->
+                problem(HttpStatus.BAD_REQUEST, "실행 가능한 시나리오가 아닙니다: " + request.getScenarioId()));
 
     validator.validate(request, scenario.getManifest());
     // 대상 서비스의 validate 를 기다리는 동안(최대 HTTP 제한 시간) 켜졌을 수 있다.
@@ -240,13 +238,12 @@ public class ExperimentOrchestrator {
   public void acceptLoadRunnerMetrics(UUID runId, MetricSample sample) {
     tracker
         .find(runId)
-        .ifPresent(
-            stored -> {
-              sample.setRunId(runId);
-              sample.setFaultActive(stored.faultActiveAt(sample.getSecond()));
-              stored.addSample(sample);
-              sseHub.publishMetrics(runId, sample);
-            });
+        .ifPresent(stored -> {
+          sample.setRunId(runId);
+          sample.setFaultActive(stored.faultActiveAt(sample.getSecond()));
+          stored.addSample(sample);
+          sseHub.publishMetrics(runId, sample);
+        });
   }
 
   public void markLoadRunnerComplete(UUID runId) {

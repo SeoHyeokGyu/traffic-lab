@@ -81,11 +81,10 @@ class SubscriptionVerifierTest {
     assertThat(result.getChecks())
         .filteredOn(c -> "allocatedNotExceedRequested".equals(c.getId()))
         .singleElement()
-        .satisfies(
-            c -> {
-              assertThat(c.getPassed()).isFalse();
-              assertThat(c.getMismatchCount()).isEqualTo(1);
-            });
+        .satisfies(c -> {
+          assertThat(c.getPassed()).isFalse();
+          assertThat(c.getMismatchCount()).isEqualTo(1);
+        });
     assertThat(result.getMismatches())
         .extracting("checkId")
         .containsExactly("allocatedNotExceedRequested");
@@ -121,11 +120,10 @@ class SubscriptionVerifierTest {
     assertThat(result.getChecks())
         .filteredOn(c -> "noUnallocatedSubscriptions".equals(c.getId()))
         .singleElement()
-        .satisfies(
-            c -> {
-              assertThat(c.getPassed()).isFalse();
-              assertThat(c.getMismatchCount()).isEqualTo(2);
-            });
+        .satisfies(c -> {
+          assertThat(c.getPassed()).isFalse();
+          assertThat(c.getMismatchCount()).isEqualTo(2);
+        });
     assertThat(result.getMismatches()).hasSize(2);
   }
 

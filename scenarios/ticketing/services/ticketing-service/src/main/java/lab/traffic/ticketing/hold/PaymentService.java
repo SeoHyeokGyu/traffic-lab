@@ -71,10 +71,9 @@ class PaymentService {
                 WHERE h.hold_id = ? AND h.run_id = ?
                 """)
             .params(holdId, run.id())
-            .query(
-                (rs, row) ->
-                    new PaidSeat(
-                        rs.getObject("payment_id", UUID.class), holdId, rs.getString("seat_id")))
+            .query((rs, row) ->
+                new PaidSeat(
+                    rs.getObject("payment_id", UUID.class), holdId, rs.getString("seat_id")))
             .optional()
             .orElseThrow(HoldRefusedException::holdNotFound);
     if (existing.paymentId() == null) {
