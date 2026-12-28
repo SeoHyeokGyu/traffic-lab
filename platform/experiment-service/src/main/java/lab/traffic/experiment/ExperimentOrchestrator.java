@@ -45,6 +45,7 @@ public class ExperimentOrchestrator {
   private final RunExecutor executor;
   private final RunRequestValidator validator;
   private final LoadRunnerClient loadRunner;
+  private final PrometheusMetricsClient prometheusMetrics;
   private final ExperimentProperties properties;
   private final List<RunDetail> abandoned;
   private Thread worker;
@@ -67,6 +68,8 @@ public class ExperimentOrchestrator {
     this.tracker = new RunTracker(sseHub, store);
     this.properties = properties;
     this.loadRunner = new LoadRunnerClient(experimentRestClient, properties.loadRunnerUrl());
+    this.prometheusMetrics =
+        new PrometheusMetricsClient(experimentRestClient, properties.prometheusUrl());
     ScenarioClient scenarioClient = new ScenarioClient(experimentRestClient);
     this.executor =
         new RunExecutor(tracker, scenarioRegistry, scenarioClient, loadRunner, properties);
@@ -241,6 +244,7 @@ public class ExperimentOrchestrator {
         .ifPresent(stored -> {
           sample.setRunId(runId);
           sample.setFaultActive(stored.faultActiveAt(sample.getSecond()));
+          prometheusMetrics.enrich(stored, sample);
           stored.addSample(sample);
           sseHub.publishMetrics(runId, sample);
         });

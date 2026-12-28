@@ -2,7 +2,9 @@ package lab.traffic.experiment;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.DoubleStream;
@@ -49,7 +51,23 @@ final class RunSummaryCalculator {
         .latencyMillis(latency(effective))
         .errorRate(average(effective, MetricSample::getErrorRate))
         .rejectionRate(average(effective, MetricSample::getRejectionRate))
-        .contentionRate(average(effective, MetricSample::getContentionRate));
+        .contentionRate(average(effective, MetricSample::getContentionRate))
+        .scenario(summarizeScenario(effective));
+  }
+
+  private static Map<String, Double> summarizeScenario(List<MetricSample> samples) {
+    Map<String, Double> summary = new LinkedHashMap<>();
+    for (MetricSample sample : samples) {
+      if (sample.getScenario() == null) {
+        continue;
+      }
+      for (Map.Entry<String, Double> entry : sample.getScenario().entrySet()) {
+        if (entry.getValue() != null) {
+          summary.put(entry.getKey(), entry.getValue());
+        }
+      }
+    }
+    return summary;
   }
 
   /** 값이 없는(null) 초는 빼고 평균한다. */

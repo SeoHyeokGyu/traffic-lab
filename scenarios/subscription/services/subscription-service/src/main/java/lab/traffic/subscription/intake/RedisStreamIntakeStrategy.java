@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import lab.traffic.subscription.domain.ActiveRunContext;
@@ -30,25 +31,31 @@ import tools.jackson.databind.json.JsonMapper;
 public class RedisStreamIntakeStrategy implements IntakeStrategy {
 
   private static final String GROUP_NAME = "subscription-intake";
-  private static final String CONSUMER_NAME = "worker-1";
+  private static final int DEFAULT_WORKER_COUNT = 3;
   private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
   private final ObjectProvider<StringRedisTemplate> redisTemplateProvider;
   private final SubscriptionRepository subscriptionRepository;
   private final SubscriptionMetrics metrics;
   private final Duration flushTimeout;
+  private final int workerCount;
 
   private final AtomicBoolean running = new AtomicBoolean(false);
   private final AtomicLong inFlight = new AtomicLong();
+  private final List<Thread> workers = new CopyOnWriteArrayList<>();
   private volatile int batchSize = 100;
-  private volatile Thread worker;
 
   @Autowired
   public RedisStreamIntakeStrategy(
       ObjectProvider<StringRedisTemplate> redisTemplateProvider,
       SubscriptionRepository subscriptionRepository,
       SubscriptionMetrics metrics) {
-    this(redisTemplateProvider, subscriptionRepository, metrics, Duration.ofSeconds(60));
+    this(
+        redisTemplateProvider,
+        subscriptionRepository,
+        metrics,
+        Duration.ofSeconds(60),
+        DEFAULT_WORKER_COUNT);
   }
 
   RedisStreamIntakeStrategy(
@@ -56,10 +63,20 @@ public class RedisStreamIntakeStrategy implements IntakeStrategy {
       SubscriptionRepository subscriptionRepository,
       SubscriptionMetrics metrics,
       Duration flushTimeout) {
+    this(redisTemplateProvider, subscriptionRepository, metrics, flushTimeout, 1);
+  }
+
+  RedisStreamIntakeStrategy(
+      ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+      SubscriptionRepository subscriptionRepository,
+      SubscriptionMetrics metrics,
+      Duration flushTimeout,
+      int workerCount) {
     this.redisTemplateProvider = redisTemplateProvider;
     this.subscriptionRepository = subscriptionRepository;
     this.metrics = metrics;
     this.flushTimeout = flushTimeout;
+    this.workerCount = Math.max(1, workerCount);
   }
 
   @Override
@@ -84,10 +101,14 @@ public class RedisStreamIntakeStrategy implements IntakeStrategy {
       // 그룹 또는 스트림이 이미 존재하면 그대로 사용한다.
     }
     this.running.set(true);
-    this.worker =
-        Thread.ofVirtual()
-            .name("redis-stream-intake-" + runId)
-            .start(() -> consume(redis, key, runId));
+    for (int i = 1; i <= workerCount; i++) {
+      String consumerName = "worker-" + i;
+      Thread t =
+          Thread.ofVirtual()
+              .name("redis-stream-intake-" + runId + "-" + consumerName)
+              .start(() -> consume(redis, key, runId, consumerName));
+      workers.add(t);
+    }
   }
 
   /** Redis Stream 에 청약 접수를 적재(XADD)하고 미저장 건수를 갱신한다. */
@@ -131,15 +152,17 @@ public class RedisStreamIntakeStrategy implements IntakeStrategy {
   @Override
   public void reset(UUID runId) {
     running.set(false);
-    Thread currentWorker = worker;
-    if (currentWorker != null) {
+    List<Thread> currentWorkers = new ArrayList<>(workers);
+    workers.clear();
+    for (Thread currentWorker : currentWorkers) {
       currentWorker.interrupt();
+    }
+    for (Thread currentWorker : currentWorkers) {
       try {
         currentWorker.join(2000L);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
       }
-      worker = null;
     }
     inFlight.set(0L);
     if (runId != null) {
@@ -152,14 +175,14 @@ public class RedisStreamIntakeStrategy implements IntakeStrategy {
   }
 
   /** XREADGROUP 으로 배치 읽기 후 DB 에 멱등 저장하고 XACK 로 처리 완료를 알린다. */
-  private void consume(StringRedisTemplate redis, String key, UUID runId) {
+  private void consume(StringRedisTemplate redis, String key, UUID runId, String consumerName) {
     while (running.get()) {
       try {
         List<MapRecord<String, Object, Object>> records =
             redis
                 .opsForStream()
                 .read(
-                    Consumer.from(GROUP_NAME, CONSUMER_NAME),
+                    Consumer.from(GROUP_NAME, consumerName),
                     StreamReadOptions.empty().count(batchSize).block(Duration.ofMillis(200)),
                     StreamOffset.create(key, ReadOffset.lastConsumed()));
         if (records == null || records.isEmpty()) {
