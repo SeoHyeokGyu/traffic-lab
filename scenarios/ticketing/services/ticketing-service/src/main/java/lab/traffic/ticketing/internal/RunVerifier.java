@@ -53,12 +53,11 @@ class RunVerifier {
     OffsetDateTime staleBefore = now().minus(RunMonitor.INTERVAL);
     run.monitor().awaitNextPass(MONITOR_LIMIT);
     List<Check> checks =
-        snapshot.execute(
-            status ->
-                manifest.getVerificationChecks().stream()
-                    .filter(definition -> run.plan().isCoveredBy(definition.getAppliesTo()))
-                    .map(definition -> check(definition, run, staleBefore))
-                    .toList());
+        snapshot.execute(status ->
+            manifest.getVerificationChecks().stream()
+                .filter(definition -> run.plan().isCoveredBy(definition.getAppliesTo()))
+                .map(definition -> check(definition, run, staleBefore))
+                .toList());
 
     List<Mismatch> mismatches = new ArrayList<>();
     checks.forEach(check -> mismatches.addAll(check.samples()));
@@ -113,16 +112,15 @@ class RunVerifier {
                 ORDER BY count(*) DESC, seat_id LIMIT ?
                 """)
             .params(PEOPLE_PER_SAMPLE, run.id(), SAMPLES_PER_LIST)
-            .query(
-                (rs, row) ->
-                    new Mismatch(
-                        id,
-                        "좌석 %s: 확정 %d건 (%s%s)"
-                            .formatted(
-                                rs.getString("seat_id"),
-                                rs.getLong("paid"),
-                                rs.getString("people"),
-                                rs.getLong("paid") > PEOPLE_PER_SAMPLE ? ", ..." : "")))
+            .query((rs, row) ->
+                new Mismatch(
+                    id,
+                    "좌석 %s: 확정 %d건 (%s%s)"
+                        .formatted(
+                            rs.getString("seat_id"),
+                            rs.getLong("paid"),
+                            rs.getString("people"),
+                            rs.getLong("paid") > PEOPLE_PER_SAMPLE ? ", ..." : "")))
             .list();
     return new Check(zeroExpected(id, seats), samples);
   }
@@ -145,15 +143,14 @@ class RunVerifier {
                 ORDER BY expires_at LIMIT ?
                 """)
             .params(run.id(), staleBefore, SAMPLES_PER_LIST)
-            .query(
-                (rs, row) ->
-                    new Mismatch(
-                        id,
-                        "좌석 %s: %s 의 점유가 %s 에 만료됐는데 남아 있다"
-                            .formatted(
-                                rs.getString("seat_id"),
-                                rs.getString("user_id"),
-                                rs.getObject("expires_at", OffsetDateTime.class))))
+            .query((rs, row) ->
+                new Mismatch(
+                    id,
+                    "좌석 %s: %s 의 점유가 %s 에 만료됐는데 남아 있다"
+                        .formatted(
+                            rs.getString("seat_id"),
+                            rs.getString("user_id"),
+                            rs.getObject("expires_at", OffsetDateTime.class))))
             .list();
     return new Check(zeroExpected(id, holds), samples);
   }

@@ -106,24 +106,23 @@ public class RunLifecycleManager {
 
     Thread.ofVirtual()
         .name("prepare-" + runId)
-        .start(
-            () -> {
-              try {
-                subscriptionRepository.deleteByRunId(runId);
-                subscriptionRepository.createRound(context);
-                activeContext.set(context);
-                intakeStrategies.get(context.getIntakeStrategyId()).start(context);
-                metrics.updatePendingCount(runId, 0L);
-                metrics.updateAllocationProgress(runId, 0.0);
-                phaseStatuses.put(Phase.PREPARE, succeededStatus(runId, running.getStartedAt()));
-              } catch (Exception e) {
-                log.warn("run {}: prepare failed", runId, e);
-                activeContext.compareAndSet(context, null);
-                releaseCurrentRun(runId);
-                phaseStatuses.put(
-                    Phase.PREPARE, failedStatus(runId, running.getStartedAt(), e.getMessage()));
-              }
-            });
+        .start(() -> {
+          try {
+            subscriptionRepository.deleteByRunId(runId);
+            subscriptionRepository.createRound(context);
+            activeContext.set(context);
+            intakeStrategies.get(context.getIntakeStrategyId()).start(context);
+            metrics.updatePendingCount(runId, 0L);
+            metrics.updateAllocationProgress(runId, 0.0);
+            phaseStatuses.put(Phase.PREPARE, succeededStatus(runId, running.getStartedAt()));
+          } catch (Exception e) {
+            log.warn("run {}: prepare failed", runId, e);
+            activeContext.compareAndSet(context, null);
+            releaseCurrentRun(runId);
+            phaseStatuses.put(
+                Phase.PREPARE, failedStatus(runId, running.getStartedAt(), e.getMessage()));
+          }
+        });
     return running;
   }
 
@@ -154,31 +153,28 @@ public class RunLifecycleManager {
 
     Thread.ofVirtual()
         .name("postprocess-" + runId)
-        .start(
-            () -> {
-              Thread current = Thread.currentThread();
-              phaseThreads.put(Phase.POSTPROCESS, current);
-              try {
-                // 비동기 접수 전략(Kafka/메모리/Redis Streams)의 미저장 버퍼가 모두 DB 에 반영된 뒤 배정을 시작한다.
-                IntakeStrategy intake = intakeStrategies.get(ctx.getIntakeStrategyId());
-                intake.awaitFlush(runId);
-                AllocationStrategy allocation =
-                    allocationStrategies.get(ctx.getAllocationStrategyId());
-                allocation.allocate(
-                    ctx,
-                    progress ->
-                        phaseStatuses.computeIfPresent(
-                            Phase.POSTPROCESS, (p, s) -> s.progress(progress)));
-                phaseStatuses.put(
-                    Phase.POSTPROCESS, succeededStatus(runId, running.getStartedAt()));
-              } catch (Exception e) {
-                log.warn("run {}: postprocess failed", runId, e);
-                phaseStatuses.put(
-                    Phase.POSTPROCESS, failedStatus(runId, running.getStartedAt(), e.getMessage()));
-              } finally {
-                phaseThreads.remove(Phase.POSTPROCESS, current);
-              }
-            });
+        .start(() -> {
+          Thread current = Thread.currentThread();
+          phaseThreads.put(Phase.POSTPROCESS, current);
+          try {
+            // 비동기 접수 전략(Kafka/메모리/Redis Streams)의 미저장 버퍼가 모두 DB 에 반영된 뒤 배정을 시작한다.
+            IntakeStrategy intake = intakeStrategies.get(ctx.getIntakeStrategyId());
+            intake.awaitFlush(runId);
+            AllocationStrategy allocation = allocationStrategies.get(ctx.getAllocationStrategyId());
+            allocation.allocate(
+                ctx,
+                progress ->
+                    phaseStatuses.computeIfPresent(
+                        Phase.POSTPROCESS, (p, s) -> s.progress(progress)));
+            phaseStatuses.put(Phase.POSTPROCESS, succeededStatus(runId, running.getStartedAt()));
+          } catch (Exception e) {
+            log.warn("run {}: postprocess failed", runId, e);
+            phaseStatuses.put(
+                Phase.POSTPROCESS, failedStatus(runId, running.getStartedAt(), e.getMessage()));
+          } finally {
+            phaseThreads.remove(Phase.POSTPROCESS, current);
+          }
+        });
     return running;
   }
 
@@ -200,22 +196,21 @@ public class RunLifecycleManager {
 
     Thread.ofVirtual()
         .name("verify-" + runId)
-        .start(
-            () -> {
-              Thread current = Thread.currentThread();
-              phaseThreads.put(Phase.VERIFY, current);
-              try {
-                VerifyResult result = verifier.verify(ctx);
-                verifyResults.put(runId, result);
-                phaseStatuses.put(Phase.VERIFY, succeededStatus(runId, running.getStartedAt()));
-              } catch (Exception e) {
-                log.warn("run {}: verify failed", runId, e);
-                phaseStatuses.put(
-                    Phase.VERIFY, failedStatus(runId, running.getStartedAt(), e.getMessage()));
-              } finally {
-                phaseThreads.remove(Phase.VERIFY, current);
-              }
-            });
+        .start(() -> {
+          Thread current = Thread.currentThread();
+          phaseThreads.put(Phase.VERIFY, current);
+          try {
+            VerifyResult result = verifier.verify(ctx);
+            verifyResults.put(runId, result);
+            phaseStatuses.put(Phase.VERIFY, succeededStatus(runId, running.getStartedAt()));
+          } catch (Exception e) {
+            log.warn("run {}: verify failed", runId, e);
+            phaseStatuses.put(
+                Phase.VERIFY, failedStatus(runId, running.getStartedAt(), e.getMessage()));
+          } finally {
+            phaseThreads.remove(Phase.VERIFY, current);
+          }
+        });
     return running;
   }
 
@@ -241,28 +236,27 @@ public class RunLifecycleManager {
 
     Thread.ofVirtual()
         .name("reset-" + runId)
-        .start(
-            () -> {
-              TaskStatus finalStatus;
-              try {
-                interruptPhase(Phase.POSTPROCESS);
-                interruptPhase(Phase.VERIFY);
-                ActiveRunContext ctx = activeContext.get();
-                if (ctx != null && runId.equals(ctx.getRunId())) {
-                  activeContext.compareAndSet(ctx, null);
-                  intakeStrategies.get(ctx.getIntakeStrategyId()).reset(runId);
-                }
-                subscriptionRepository.deleteByRunId(runId);
-                verifyResults.remove(runId);
-                finalStatus = succeededStatus(runId, running.getStartedAt());
-              } catch (Exception e) {
-                log.warn("run {}: reset failed", runId, e);
-                finalStatus = failedStatus(runId, running.getStartedAt(), e.getMessage());
-              }
-              // GET /reset 이 완료 상태를 반환하기 전에 단일 실험 점유를 먼저 해제해 다음 prepare 와의 레이스를 막는다.
-              releaseCurrentRun(runId);
-              phaseStatuses.put(Phase.RESET, finalStatus);
-            });
+        .start(() -> {
+          TaskStatus finalStatus;
+          try {
+            interruptPhase(Phase.POSTPROCESS);
+            interruptPhase(Phase.VERIFY);
+            ActiveRunContext ctx = activeContext.get();
+            if (ctx != null && runId.equals(ctx.getRunId())) {
+              activeContext.compareAndSet(ctx, null);
+              intakeStrategies.get(ctx.getIntakeStrategyId()).reset(runId);
+            }
+            subscriptionRepository.deleteByRunId(runId);
+            verifyResults.remove(runId);
+            finalStatus = succeededStatus(runId, running.getStartedAt());
+          } catch (Exception e) {
+            log.warn("run {}: reset failed", runId, e);
+            finalStatus = failedStatus(runId, running.getStartedAt(), e.getMessage());
+          }
+          // GET /reset 이 완료 상태를 반환하기 전에 단일 실험 점유를 먼저 해제해 다음 prepare 와의 레이스를 막는다.
+          releaseCurrentRun(runId);
+          phaseStatuses.put(Phase.RESET, finalStatus);
+        });
     return running;
   }
 
@@ -337,12 +331,11 @@ public class RunLifecycleManager {
     return scenarioManifest
         .find()
         .map(Manifest::getAxes)
-        .flatMap(
-            axes ->
-                axes.stream()
-                    .filter(axis -> axis.getId().equals(axisId))
-                    .map(Axis::getFixedStrategyId)
-                    .findFirst())
+        .flatMap(axes ->
+            axes.stream()
+                .filter(axis -> axis.getId().equals(axisId))
+                .map(Axis::getFixedStrategyId)
+                .findFirst())
         .orElse(fallback);
   }
 

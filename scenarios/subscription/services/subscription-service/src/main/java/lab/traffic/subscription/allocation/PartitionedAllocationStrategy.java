@@ -60,27 +60,26 @@ public class PartitionedAllocationStrategy implements AllocationStrategy {
         int end = Math.min(start + partitionSize, records.size());
         List<AllocationRecord> slice = records.subList(start, end);
         futures.add(
-            executor.submit(
-                () -> {
-                  for (int i = 0; i < slice.size(); i += CHUNK_SIZE) {
-                    int chunkEnd = Math.min(i + CHUNK_SIZE, slice.size());
-                    List<AllocationRecord> chunk = slice.subList(i, chunkEnd);
-                    subscriptionRepository.saveAllocationsBatch(chunk);
-                    long chunkShares = 0L;
-                    long chunkRefund = 0L;
-                    for (AllocationRecord record : chunk) {
-                      chunkShares += record.allocatedShares();
-                      chunkRefund += record.refundAmount();
-                    }
-                    allocatedShares.addAndGet(chunkShares);
-                    refundAmount.addAndGet(chunkRefund);
-                    long done = processed.addAndGet(chunk.size());
-                    metrics.incrementAllocationProcessed(context.getRunId(), chunk.size());
-                    double progress = (double) done / records.size();
-                    progressCallback.accept(progress);
-                    metrics.updateAllocationProgress(context.getRunId(), progress);
-                  }
-                }));
+            executor.submit(() -> {
+              for (int i = 0; i < slice.size(); i += CHUNK_SIZE) {
+                int chunkEnd = Math.min(i + CHUNK_SIZE, slice.size());
+                List<AllocationRecord> chunk = slice.subList(i, chunkEnd);
+                subscriptionRepository.saveAllocationsBatch(chunk);
+                long chunkShares = 0L;
+                long chunkRefund = 0L;
+                for (AllocationRecord record : chunk) {
+                  chunkShares += record.allocatedShares();
+                  chunkRefund += record.refundAmount();
+                }
+                allocatedShares.addAndGet(chunkShares);
+                refundAmount.addAndGet(chunkRefund);
+                long done = processed.addAndGet(chunk.size());
+                metrics.incrementAllocationProcessed(context.getRunId(), chunk.size());
+                double progress = (double) done / records.size();
+                progressCallback.accept(progress);
+                metrics.updateAllocationProgress(context.getRunId(), progress);
+              }
+            }));
       }
       for (Future<?> future : futures) {
         future.get();

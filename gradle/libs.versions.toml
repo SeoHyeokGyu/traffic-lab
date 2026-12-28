@@ -4,7 +4,7 @@ java = "25"
 spring-boot = "4.2.0"
 spring-cloud = "2026.0.0"
 spotless = "8.12.0"
-google-java-format = "1.30.0"
+google-java-format = "2.0.0"
 jacoco = "0.8.14"
 
 [libraries]

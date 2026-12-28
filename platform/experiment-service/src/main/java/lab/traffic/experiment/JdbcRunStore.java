@@ -31,11 +31,10 @@ class JdbcRunStore implements RunStore {
 
   @Override
   public void saveWithTransition(RunDetail detail, RunTransition transition) {
-    transaction.executeWithoutResult(
-        status -> {
-          save(detail);
-          recordTransition(transition);
-        });
+    transaction.executeWithoutResult(status -> {
+      save(detail);
+      recordTransition(transition);
+    });
   }
 
   @Override
@@ -91,20 +90,19 @@ class JdbcRunStore implements RunStore {
             from run_state_transition where run_id = :runId order by id
             """)
         .param("runId", runId)
-        .query(
-            (rs, rowNum) -> {
-              String from = rs.getString("from_state");
-              String code = rs.getString("reason_code");
-              return new RunTransition(
-                  runId,
-                  from == null ? null : RunState.fromValue(from),
-                  RunState.fromValue(rs.getString("to_state")),
-                  rs.getObject("occurred_at", OffsetDateTime.class),
-                  code == null
-                      ? null
-                      : new EndReason(EndReason.CodeEnum.fromValue(code))
-                          .message(rs.getString("reason_message")));
-            })
+        .query((rs, rowNum) -> {
+          String from = rs.getString("from_state");
+          String code = rs.getString("reason_code");
+          return new RunTransition(
+              runId,
+              from == null ? null : RunState.fromValue(from),
+              RunState.fromValue(rs.getString("to_state")),
+              rs.getObject("occurred_at", OffsetDateTime.class),
+              code == null
+                  ? null
+                  : new EndReason(EndReason.CodeEnum.fromValue(code))
+                      .message(rs.getString("reason_message")));
+        })
         .list();
   }
 

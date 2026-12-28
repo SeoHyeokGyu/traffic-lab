@@ -69,15 +69,14 @@ class AllocationStrategyTest {
     OffsetDateTime now = OffsetDateTime.now();
     List<SubscriptionOrder> orders =
         IntStream.range(0, 1_200)
-            .mapToObj(
-                i ->
-                    new SubscriptionOrder(
-                        UUID.nameUUIDFromBytes(("order-" + i).getBytes()),
-                        runId,
-                        "user-" + i,
-                        10L,
-                        10L * sharePrice,
-                        now))
+            .mapToObj(i ->
+                new SubscriptionOrder(
+                    UUID.nameUUIDFromBytes(("order-" + i).getBytes()),
+                    runId,
+                    "user-" + i,
+                    10L,
+                    10L * sharePrice,
+                    now))
             .toList();
     when(repository.findOrdersByRunId(runId)).thenReturn(orders);
 
@@ -98,10 +97,9 @@ class AllocationStrategyTest {
     assertThat(saved.stream().mapToLong(AllocationRecord::allocatedShares).sum())
         .isEqualTo(totalShares);
     assertThat(saved)
-        .allSatisfy(
-            r ->
-                assertThat(r.refundAmount())
-                    .isEqualTo(r.depositAmount() - r.allocatedShares() * sharePrice));
+        .allSatisfy(r ->
+            assertThat(r.refundAmount())
+                .isEqualTo(r.depositAmount() - r.allocatedShares() * sharePrice));
     assertThat(progressUpdates).isNotEmpty();
     assertThat(progressUpdates.stream().mapToDouble(Double::doubleValue).max().orElse(0.0))
         .isEqualTo(1.0);

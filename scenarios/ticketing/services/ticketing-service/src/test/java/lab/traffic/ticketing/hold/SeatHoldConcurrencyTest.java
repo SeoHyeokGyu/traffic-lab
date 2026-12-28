@@ -113,11 +113,10 @@ class SeatHoldConcurrencyTest extends TicketingServiceTestBase {
         String seatId = "A-" + (i % SEATS + 1);
         String userId = "u-" + i;
         attempts.add(
-            people.submit(
-                () -> {
-                  start.await();
-                  return hold(runId, seatId, userId);
-                }));
+            people.submit(() -> {
+              start.await();
+              return hold(runId, seatId, userId);
+            }));
       }
       start.countDown();
       List<Object> holds = new ArrayList<>();

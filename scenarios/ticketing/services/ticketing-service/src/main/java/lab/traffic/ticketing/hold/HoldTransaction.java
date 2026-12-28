@@ -26,21 +26,20 @@ class HoldTransaction {
     try {
       return holdPool
           .transaction()
-          .execute(
-              status -> {
-                holdPool
-                    .jdbc()
-                    .sql(
-                        """
-                        SELECT set_config('lock_timeout', ?, true),
-                               set_config('statement_timeout', ?, true)
-                        """)
-                    .param(String.valueOf(lockWait.toMillis()))
-                    .param(String.valueOf(lockWait.plus(STATEMENT_SLACK).toMillis()))
-                    .query()
-                    .singleRow();
-                return work.get();
-              });
+          .execute(status -> {
+            holdPool
+                .jdbc()
+                .sql(
+                    """
+                    SELECT set_config('lock_timeout', ?, true),
+                           set_config('statement_timeout', ?, true)
+                    """)
+                .param(String.valueOf(lockWait.toMillis()))
+                .param(String.valueOf(lockWait.plus(STATEMENT_SLACK).toMillis()))
+                .query()
+                .singleRow();
+            return work.get();
+          });
     } catch (DataAccessException e) {
       // 모든 문장이 기본 키로 한 행을 다루므로 락 말고는 오래 걸릴 일이 없다. 락을 이어서 여러 번 기다리면 lock_timeout 이 아니라
       // statement_timeout 이 먼저 닿는다. 어느 전략이든 같은 대기는 같은 코드로 답한다.
