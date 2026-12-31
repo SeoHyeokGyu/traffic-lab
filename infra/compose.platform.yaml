@@ -62,6 +62,11 @@ services:
     image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/gateway:${GATEWAY_IMAGE_TAG:-${IMAGE_TAG:-dev}}
     labels:
       lab.traffic.config: ${GATEWAY_CONFIG_HASH:-dev}
+    # 과부하 때 힙이 스왑으로 나간 채 느리게 살아 있지 않고 죽었다 다시 뜨게 한다(docs/design/overload-recovery.md §4).
+    # memswap_limit 은 메모리와 스왑의 합이라, mem_limit 과 같으면 스왑을 쓰지 않는다. ticketing-service 도 같은 값이다.
+    memswap_limit: 512m
+    environment:
+      JAVA_OPTS: "-Xmx192m -XX:+ExitOnOutOfMemoryError"
     ports:
       - "127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"
     # 부하용 Gateway 는 이 gateway 다(결정 018). Eureka 로 대상 서비스를 찾으므로 기본 네트워크에도 붙는다.
