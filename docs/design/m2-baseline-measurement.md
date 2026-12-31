@@ -85,7 +85,7 @@
 
 - 기본으로 뜨는 14개(`sample` profile 제외)의 합계는 메모리 7,296MB, CPU 8.0개다. 서버는 4코어다.
 - 5.3의 `delivery-service`와 `external-mock`이 같은 상한으로 붙으면 메모리 합계는 8,320MB가 된다.
-- JVM 서비스는 `-XX:MaxRAMPercentage=70`만 받는다(`spring-service.Dockerfile:25`). GC 종류와 CPU 수는 지정하지 않아 JVM이 컨테이너 상한을 보고 정한다. CPU 상한 0.5 ~ 1.0에서 JVM이 CPU를 1개로 보고 직렬 GC를 고르는지는 미확인이며 단계 0에서 확인한다. `load-runner`가 CPU를 1개로 보면 가상 스레드를 실어 나르는 스레드도 하나가 된다.
+- JVM 서비스는 `-XX:MaxRAMPercentage=70`만 받는다(`spring-service.Dockerfile:25`). 단, `gateway`와 `ticketing-service`는 Compose에서 `-Xmx192m -XX:+ExitOnOutOfMemoryError`로 덮는다([과부하 회복 설계](overload-recovery.md) §4). GC 종류와 CPU 수는 지정하지 않아 JVM이 컨테이너 상한을 보고 정한다. CPU 상한 0.5 ~ 1.0에서 JVM이 CPU를 1개로 보고 직렬 GC를 고르는지는 미확인이며 단계 0에서 확인한다. `load-runner`가 CPU를 1개로 보면 가상 스레드를 실어 나르는 스레드도 하나가 된다.
 
 ### 2.3 측정 경로의 지금 상태
 
@@ -213,7 +213,7 @@ B의 M2 항목(`milestones.md:147`)이 닫히는 조건을 숫자로 적는다. 
 3번(하루 관찰)만 traffic-lab을 내린 채 먼저 한다. 2026-12-22 주에 시작한다(A의 M2가 12/28에 끝난다). 하루 관찰은 2026-12-23 00:48 KST에 시작했고 2026-12-24 00:48 KST에 끝난다. 관찰하는 동안에는 배포 대상 경로의 변경을 `main`에 머지하지 않는다. 머지하면 traffic-lab이 자동으로 다시 배포된다. 1 · 2 · 4번은 traffic-lab이 떠 있어야 하므로 다시 띄운 직후, 단계 1을 시작할 때 한다(§9 #12).
 
 1. 보통의 배포로 띄운다. `gh workflow run ci.yml --ref main`을 실행하거나, 머지에 따른 자동 배포를 쓴다. 서버의 `infra/`에서 Compose를 손으로 실행하면 이미지 태그가 `dev`로 남는데, 서버에는 그 이미지가 없어 Compose가 서버에서 빌드하려 할 수 있다. `sample-service`가 뜨려면 서버의 `COMPOSE_PROFILES`에 `sample`이 있어야 한다. 이때 확인한다.
-2. JVM이 컨테이너를 어떻게 보는지 기록한다. 서비스마다 `docker compose exec <서비스> java -XX:+PrintFlagsFinal -version`에서 GC 종류와 `ActiveProcessorCount`, 힙 최대를 적는다(§2.2의 미확인 항목).
+2. JVM이 컨테이너를 어떻게 보는지 기록한다. 서비스마다 `docker compose exec <서비스> sh -c 'java $JAVA_OPTS -XX:+PrintFlagsFinal -version'`에서 GC 종류와 `ActiveProcessorCount`, 힙 최대를 적는다(§2.2의 미확인 항목).
 3. 다른 앱의 CPU와 호스트 메모리를 본다. 측정 도구를 하루 동안 1분 간격으로 돌려, 다른 앱 합계 CPU(코어)의 시간대별 중앙값과 최대를 낸다. 컨테이너 밖에서 쓰는 CPU가 있으므로(§2.1) 호스트 전체 CPU와 컨테이너 밖 CPU도 함께 본다. 요약 스크립트 `summarize.sh host`(PR #35)의 "호스트 CPU 중앙값", "호스트 CPU 최대", "컨테이너 밖 CPU 중앙값" 열이다. 같은 하루 동안 `MemAvailable`과 스왑 사용량을 기록해 `MemAvailable`의 최솟값(§5.4의 예산에 쓴다)과 스왑 사용량을 낸다. traffic-lab은 내려간 상태로 둔다. 측정에 쓸 시간대는 §5.6의 규칙으로 여기서 고른다.
 4. 관문 1을 확인한다.
 
