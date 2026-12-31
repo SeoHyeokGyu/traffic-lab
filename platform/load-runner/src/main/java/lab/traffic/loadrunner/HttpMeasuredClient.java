@@ -8,6 +8,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lab.traffic.loadrunner.api.LoadRequest;
 import lab.traffic.loadrunner.api.LoadResponse;
 import lab.traffic.loadrunner.api.MeasuredHttpClient;
@@ -18,8 +19,29 @@ import lab.traffic.loadrunner.api.ResponseClassifier;
 /** 부하 대상 Gateway 로 HTTP 요청을 보내고 응답 분류·지연을 SecondBucket 에 기록하는 계측 호출기. */
 final class HttpMeasuredClient implements MeasuredHttpClient {
 
-  /** 열린 모델(FIXED_RATE)에서 coordinated omission 방지를 위해 예정 시작 시각을 전달한다. */
-  static final ScopedValue<Long> SCHEDULED_START_NANOS = ScopedValue.newInstance();
+  /**
+   * 열린 모델(FIXED_RATE)에서 coordinated omission 방지를 위해 가상 사용자의 예정 시작 시각을 전달한다. 실행 한 번에서 첫 번째로 보내는 요청만
+   * 이 시각부터 지연을 잰다.
+   */
+  static final ScopedValue<ScheduledStart> SCHEDULED_START_NANOS = ScopedValue.newInstance();
+
+  /** 가상 사용자 실행 한 번의 예정 시작 시각. 한 번만 쓰인다. */
+  static final class ScheduledStart {
+
+    private final long scheduledNanos;
+    private final AtomicBoolean used = new AtomicBoolean();
+
+    ScheduledStart(long scheduledNanos) {
+      this.scheduledNanos = scheduledNanos;
+    }
+
+    /** 첫 호출에는 예정 시각(전송보다 늦으면 전송 시각)을, 그 뒤에는 전송 시각을 지연의 시작으로 돌려준다. */
+    private long startNanos(long sendStartNanos) {
+      return used.compareAndSet(false, true)
+          ? Math.min(scheduledNanos, sendStartNanos)
+          : sendStartNanos;
+    }
+  }
 
   private final HttpClient httpClient;
   private final String targetBaseUrl;
@@ -60,11 +82,11 @@ final class HttpMeasuredClient implements MeasuredHttpClient {
       case PATCH -> builder.method("PATCH", bodyPublisher);
     }
 
-    // 열린 모델에서 예정 시작 시각이 바인딩되어 있으면 실제 전송 시각 대신 예정 시각부터 지연을 잰다.
+    // 열린 모델의 첫 요청은 예정 시각부터, 같은 가상 사용자의 이어지는 요청은 전송 시각부터 잰다. 앞선 요청의 시간이 더해지지 않게 한다.
     long sendStartNanos = System.nanoTime();
     long startNanos =
         SCHEDULED_START_NANOS.isBound()
-            ? Math.min(SCHEDULED_START_NANOS.get(), sendStartNanos)
+            ? SCHEDULED_START_NANOS.get().startNanos(sendStartNanos)
             : sendStartNanos;
     LoadResponse loadResponse;
     try {

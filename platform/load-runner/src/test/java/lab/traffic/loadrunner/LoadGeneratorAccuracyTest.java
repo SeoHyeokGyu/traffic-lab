@@ -89,7 +89,9 @@ class LoadGeneratorAccuracyTest {
       HttpMeasuredClient client =
           new HttpMeasuredClient(HttpClient.newHttpClient(), baseUrl, bucket);
       long scheduledNanos = System.nanoTime() - 120_000_000L;
-      ScopedValue.where(HttpMeasuredClient.SCHEDULED_START_NANOS, scheduledNanos)
+      ScopedValue.where(
+              HttpMeasuredClient.SCHEDULED_START_NANOS,
+              new HttpMeasuredClient.ScheduledStart(scheduledNanos))
           .run(() ->
               client.execute(
                   new LoadRequest(
