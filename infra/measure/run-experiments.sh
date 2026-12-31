@@ -19,7 +19,9 @@
 #    "settings":{},"load":{"mode":"FIXED_RATE","shape":"RAMP_HOLD","requestsPerSecond":50,"virtualUsers":1000,
 #    "rampSeconds":10,"holdSeconds":60}}}
 #
-# 폴더에 남는 파일: run-<번호>.meta.json(계단, 시각, 커밋, Compose 설정 해시), .detail.json, .metrics.json
+# 폴더에 남는 파일: run-<번호>.meta.json(계단, 시각, 배포 커밋, 서비스별 이미지, Compose 설정 해시), .detail.json, .metrics.json
+#   deployedCommit 은 배포 스크립트가 남긴 ~/.traffic-lab-deploy.last 의 값이다. 손으로 띄워 기록이 없으면 비어 있다.
+#   serviceImages 는 떠 있는 traffic-lab 컨테이너의 서비스 → 이미지 태그다. 둘이 어긋나 보이면 경고한다.
 # COMPLETED 가 아닌 상태로 끝나면 남은 계단을 돌리지 않는다. 나머지 중단 조건(설계 §4.2 단계 3)은 사람이 보고 Ctrl-C 로 멈춘다.
 # 멈추거나 터미널이 끊기면 돌고 있던 실험을 취소 API 로 끝내고, 그때까지의 결과를 저장한 뒤 배포 잠금을 놓는다.
 # Compose 덮어쓰기 파일을 쓰면 COMPOSE_FILE 로 넣는다. -f 로 준 파일은 Compose 설정 해시에 들어가지 않는다.
@@ -28,6 +30,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INFRA_DIR="$(dirname "$SCRIPT_DIR")"
 LOCK_FILE="${HOME}/.traffic-lab-deploy.lock"
+# deploy.sh 의 DEPLOYED_FILE 과 같은 파일이다.
+DEPLOYED_FILE="${HOME}/.traffic-lab-deploy.last"
 MEMORY_WARN_PERCENT=85
 # 부하 시간에 더해 이만큼 지나도 끝나지 않으면 취소한다. experiment-service 의 제한 시간 합
 # (앞 실험 reset 60 + prepare 120 + 실행 여유 30 + 후처리 120 + 검증 여유 30 + 검증 60 = 420초)보다 길어야 한다.
@@ -89,9 +93,49 @@ fi
 
 [[ -f "$out/host.csv" ]] || log "note: no host.csv in $out; start record-host.sh there to get host and container numbers"
 
-# 떠 있는 컨테이너가 실제로 어느 커밋의 이미지인지 라벨에서 읽는다. 로컬 빌드는 dev 다.
-commit="$(docker ps --filter label=com.docker.compose.project=traffic-lab \
-  --format '{{.Label "lab.traffic.commit"}}' 9>&- 2>/dev/null | sed '/^$/d' | sort -u | paste -sd, -)" || commit=""
+# 배포 스크립트가 마지막으로 기동까지 확인한 main 커밋. 없거나 형식이 틀리면 아무것도 출력하지 않는다.
+deployed_commit() {
+  local sha=""
+  if [[ -f "$DEPLOYED_FILE" ]]; then read -r sha <"$DEPLOYED_FILE" || true; fi
+  if [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then echo "$sha"; fi
+}
+
+# 실제로 떠 있는 컨테이너의 {서비스: 이미지 태그}. 이름순이라 같은 상태면 같은 값이다.
+# 데이터 저장소처럼 밖에서 받은 이미지도 버전이 결과를 바꾸고, Compose 해시는 파일만 말할 뿐 떠 있는 것을 말하지 않아 함께 적는다.
+# 태그를 옮겨 이름이 없어진 이미지는 ID 가, digest 로 고정한 이미지는 digest 가 값이 된다.
+service_images() {
+  docker ps --filter label=com.docker.compose.project=traffic-lab --filter label=com.docker.compose.oneoff=False \
+    --format '{{.Label "com.docker.compose.service"}}\t{{.Image}}' \
+    | jq -Rnc '
+      def tag: if test("@") then split("@")[1]
+        elif (split("/") | last | test(":")) then split(":") | last else . end;
+      [inputs | split("\t") | select(length == 2 and .[0] != "")] | group_by(.[0])
+      | reduce .[] as $group ({}; .[$group[0][0]] = ($group | map(.[1] | tag) | unique | join(",")))'
+}
+
+# 떠 있는 것이 배포 커밋의 태그와 다르면(손으로 다시 띄움, 실패한 배포) 알린다. 태그를 계산하지 않는 서비스는 비교하지 않는다.
+# 설정만 다른 것은 이미지 태그로 알 수 없어 여기서 잡지 못한다.
+check_drift() {
+  local sha=$1 images=$2 expected different
+  if ! expected="$(bash "$INFRA_DIR/deploy/service-image-tags.sh" --json "$sha" 2>/dev/null)"; then
+    log "note: cannot compare running images with ${sha:0:12}; service-image-tags.sh failed"
+    return 0
+  fi
+  different="$(jq -rn --argjson expected "$expected" --argjson running "$images" \
+    '[$running | to_entries[] | select($expected[.key] != null and .value != $expected[.key])
+      | "\(.key)=\(.value) (expected \($expected[.key]))"] | join(", ")')" || return 0
+  [[ -z "$different" ]] || log "WARNING running images differ from deployed commit ${sha:0:12}: $different"
+}
+
+# 9>&- 는 함수 안의 모든 자식에게 적용된다.
+deployed="$(deployed_commit 9>&-)"
+[[ -n "$deployed" ]] || log "note: deployed commit not recorded; no valid commit in $DEPLOYED_FILE"
+images="$(service_images 9>&- 2>/dev/null)" || images=""
+if [[ -z "$images" || "$images" == "{}" ]]; then
+  images="{}"
+  log "note: service images not recorded; docker ps listed no traffic-lab containers or failed"
+fi
+if [[ -n "$deployed" && "$images" != "{}" ]]; then check_drift "$deployed" "$images" 9>&-; fi
 # --no-interpolate: 비밀번호가 해시에도 들어가지 않고, 배포 태그만 바뀌어도 해시가 달라지는 일이 없다.
 if config_text="$(cd "$INFRA_DIR" && docker compose config --no-interpolate 9>&- 2>/dev/null)"; then
   compose_hash="$({ sha256sum 2>/dev/null || shasum -a 256; } <<< "$config_text" | cut -c1-64)"
@@ -204,10 +248,10 @@ run_once() {
   pause "$idle"
   request="$(jq -c --argjson step "$step" ".run.load.$step_field = \$step" <<< "$base_request")"
   posted="$(date +%s)"
-  run_meta="$(jq -n --arg mode "$mode" --argjson step "$step" --argjson round "$round" --arg commit "$commit" \
-    --arg composeHash "$compose_hash" --argjson idleStart "$idle_start" --argjson posted "$posted" \
-    '{mode: $mode, step: $step, round: $round, commit: $commit, composeConfigSha256: $composeHash,
-      idleStartEpoch: $idleStart, postedEpoch: $posted}')"
+  run_meta="$(jq -n --arg mode "$mode" --argjson step "$step" --argjson round "$round" --arg deployed "$deployed" \
+    --argjson images "$images" --arg composeHash "$compose_hash" --argjson idleStart "$idle_start" --argjson posted "$posted" \
+    '{mode: $mode, step: $step, round: $round, deployedCommit: $deployed, serviceImages: $images,
+      composeConfigSha256: $composeHash, idleStartEpoch: $idleStart, postedEpoch: $posted}')"
   create_run "$request"
   log "run $number: $step_field=$step, round $round/$repeat, id $active_run"
 

@@ -186,7 +186,7 @@ B의 M2 항목(`milestones.md:147`)이 닫히는 조건을 숫자로 적는다. 
 | 실행 사이 | 30초 쉰다. 이 구간이 그 실행의 "시작 전 유휴 구간"이다 | 결정 019 "잡음 기록". 그래서 반복은 `repeat`를 쓰지 않고 한 번씩 보낸다 |
 | 지연 대표값 | 유지 구간의 초당 p99의 중앙값. 실험 전체 p99(근사)는 참고로 같이 적는다 | §2.4 #3 |
 | 실행 직후 | `GET /api/runs/{runId}`와 `/metrics`를 파일로 받는다 | 1초 지표가 메모리에만 있다(§2.3) |
-| 기록 | 커밋 해시, Compose 설정(`docker compose config`의 해시), 시작 · 끝 시각, 측정 도구 파일 | 결정 013 "기록" |
+| 기록 | 배포 커밋(`~/.traffic-lab-deploy.last`), 서비스별 이미지 태그(떠 있는 traffic-lab 컨테이너, 데이터 저장소 포함), Compose 설정(`docker compose config`의 해시), 시작 · 끝 시각, 측정 도구 파일. 떠 있는 이미지가 배포 커밋의 태그와 다르면 경고한다. 요약은 이 값이 다른 실행을 다른 조건으로 나눈다 | 결정 013 "기록" |
 
 **다른 앱과 부딪히지 않게**
 
@@ -197,9 +197,13 @@ B의 M2 항목(`milestones.md:147`)이 닫히는 조건을 숫자로 적는다. 
 
 **서버에서 컨테이너를 손으로 다시 만들 때**
 
-- 서버의 `infra/`에서 서버 저장소 `HEAD`의 서비스별 이미지 태그를 넣고 띄운다: `tags="$(deploy/service-image-tags.sh HEAD)" && (eval "$tags" && docker compose up -d --no-build --pull never)`. `dev` 태그를 쓰거나 서버에서 빌드하지 않게 하려는 것이다.
-- `HEAD`는 배포가 실패하면 배포된 커밋과 다를 수 있다. 먼저 `~/.traffic-lab-deploy.last`와 같은지 보고, 다르면 배포를 성공시킨 뒤에 한다.
-- `PROMETHEUS_CONFIG_HASH` 없이 전체를 `up`하면 `prometheus`도 다시 만들어진다.
+- 배포 스크립트를 쓴다. 서버 저장소 폴더에서 `cat ~/.traffic-lab-deploy.last`로 배포된 커밋을 보고 `DEPLOY_REF=<그 커밋> infra/deploy/deploy.sh`를 실행한다. 서비스별 이미지 태그와 설정 해시(`*_CONFIG_HASH`, `PROMETHEUS_CONFIG_HASH`)를 배포와 같게 넣고, 배포 잠금을 잡고, 서버에서 빌드하지 않는다.
+- Compose를 손으로 전체 `up`하지 않는다. `*_CONFIG_HASH`와 `PROMETHEUS_CONFIG_HASH`가 없어 라벨이 `dev`가 되고, `prometheus`와 설정을 읽는 서비스가 모두 다시 만들어진다. 이미지 태그를 빠뜨리면 `dev` 태그가 된다.
+- 커밋을 주지 않으면 이미지가 모두 있는 가장 최근 `main` 커밋이 배포된다. 기록 파일이 없으면 먼저 어느 커밋을 띄울지 정한다.
+- 배포 스크립트는 저장소를 `git reset --hard`로 맞추므로 추적하는 파일을 서버에서 고친 내용은 사라진다.
+- 덮어쓰기 Compose 파일을 더할 때는 `COMPOSE_FILE="<infra/.env 의 목록>:<덮어쓰기 파일>" DEPLOY_REF=<커밋> infra/deploy/deploy.sh`로 준다. 파일은 그 커밋에 든 것이어야 한다. 배포 전 이미지 확인은 커밋의 `infra`만 풀어 놓고 해서, 추적하지 않는 파일이 목록에 있으면 거절한다. 되돌릴 때는 `COMPOSE_FILE` 없이 같은 명령을 실행한다.
+- 바뀐 것이 없는 컨테이너는 다시 만들지 않는다. 다시 시작만 하려면 `docker compose restart <서비스>`를 쓴다.
+- 측정 중에는 `run-experiments.sh`가 배포 잠금을 잡고 있어 `deploy.sh`가 "another deploy is running"으로 끝나고 아무것도 바꾸지 않는다. 측정을 멈추거나 끝낸 뒤에 한다(`-L`로 돌린 로컬 측정은 잠금이 없다).
 - 서비스를 내릴 때는 `docker compose stop <서비스>`면 된다.
 
 ### 4.2 단계
