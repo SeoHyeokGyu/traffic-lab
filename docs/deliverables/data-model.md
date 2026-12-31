@@ -119,19 +119,19 @@ erDiagram
 | `noDoubleSale` 같은 좌석이 두 명 이상에게 확정된 건수 = 0 | 전체 | `seat_hold`: `status = 'PAID'`를 `seat_id`로 묶어 2건 이상인 좌석 수 |
 | `confirmedEqualsPaid` 확정된 좌석 수 = 결제 완료 수 | 전체 | `seat`: `status = 'SOLD'` 수 / `payment` 행 수 |
 | `noStaleHold` 만료됐는데 점유로 남은 좌석 = 0 | 전체 | `seat_hold`: `status = 'HELD'`이고 `expires_at` < 검증 시각 - 1초(만료 작업 주기). VERIFYING 유예 시간이 지난 뒤, 기준 시각을 정하고 만료 작업이 한 번 더 끝나기를 기다렸다가(최대 5초) 센다 |
-| `holdResponsesRecorded` 점유 성공 응답 수 = 기록된 점유 수 | 전체 | 대상 서비스가 201로 답한 횟수(계약의 `verify`는 부하 집계를 넘기지 않는다) / `seat_hold` 행 수. 응답이 부하 생성기에 닿지 못한 경우(타임아웃, 끊긴 연결)는 잡지 못한다 |
+| `holdResponsesRecorded` 점유 성공 응답 수 = 기록된 점유 수 | 전체 | 대상 서비스가 201로 답하기로 한 횟수(메모리에서 센다. 계약의 `verify`는 부하 집계를 넘기지 않는다) / `seat_hold` 행 수. 응답이 부하 생성기에 닿지 못한 경우(타임아웃, 끊긴 연결)는 잡지 못한다 |
 | `noHoldWithoutToken` (미구현) 입장 토큰 없이 또는 만료된 토큰으로 처리된 점유 = 0 | Redis 대기열 | `seat_hold`: `admission_ticket_id`가 없거나 `held_at` > `admission_token_expires_at`. Redis 입장 표에 그 표가 있는지도 본다 |
 | `admissionOrder` (미구현) 입장 순서가 진입 순서와 어긋난 건수 = 0 | Redis 대기열 | Redis 입장 표: `admittedSecond` 순으로 정렬했을 때 앞 초에 입장한 표의 `enteredSeq`가 뒤 초의 것보다 큰 경우. 같은 초 안은 따지지 않는다 |
 | `admissionRate` (미구현) 초당 입장 인원 ≤ 허용 인원 | Redis 대기열 | `ticketing:{runId}:admitted:{epochSecond}`의 최댓값 |
 | `tokenBucketRate` (미구현) 초당 통과 요청 수 ≤ 충전량 + 버킷 크기 | 토큰 버킷 | 출처: 부하 집계의 초당 429가 아닌 점유 요청 수. 계약의 `verify`는 부하 집계를 넘기지 않아 대상 서비스가 계산할 수 없다. 어디서 계산할지는 구현할 때 정한다 |
 
-구현한 검증식은 모두 한 트랜잭션(REPEATABLE READ, 읽기 전용)에서 읽어 같은 순간을 본다.
+구현한 검증식이 DB에서 읽는 값은 모두 한 트랜잭션(REPEATABLE READ, 읽기 전용)에서 읽어 같은 순간을 본다. 그 전에 새 요청을 막고 처리 중인 요청이 끝나기를 기다린다.
 
 ### 2.6 시나리오 지표와 쓰는 값
 
 | 지표 | 출처 | 상태 |
 | --- | --- | --- |
-| 점유 만료로 풀린 좌석 수(`ticketing_hold_expired_total`), 중복 판매 수(`ticketing_double_sold`), 락 대기 시간(`ticketing_lock_wait_seconds`) | 대상 서비스가 `/actuator/prometheus`로 내보냄 (`run_id` 레이블) | 구현 |
+| 점유 만료로 풀린 좌석 수(`ticketing_hold_expired_total`), 중복 판매 수(`ticketing_double_sold`), 락 대기 시간(`ticketing_lock_wait_seconds`, 비관적 락에서 락을 얻은 요청만) | 대상 서비스가 `/actuator/prometheus`로 내보냄 (`run_id` 레이블) | 내보내기만 구현. `experiment-service`가 이 이름(`prometheusName`)이 아니라 지표 `id`로 조회해 실험 결과에는 아직 들어가지 않는다 |
 | 대기열 길이(`ticketing_queue_length`), 입장 인원(`ticketing_admitted_total`), 재시도 횟수(`ticketing_optimistic_retry_total`) | 위와 같음 | 미구현 |
 | 좌석 점유 성공률, 결제 지연 | 부하 집계 | 구현 |
 | 대기 시간, 순번 확인 요청 수, 포기율 | 부하 집계 | 미구현 |
