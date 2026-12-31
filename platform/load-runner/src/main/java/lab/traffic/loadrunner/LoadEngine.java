@@ -224,12 +224,15 @@ public class LoadEngine {
         long intervalNanos = 1_000_000_000L / Math.max(1, currentRps);
         long secondStartNanos = System.nanoTime();
 
-        // 1초 내 각 요청의 예정 시작 시각(scheduledNanos)을 ScopedValue 로 전달해 coordinated omission 을 방지한다.
+        // 1초 내 각 가상 사용자의 예정 시작 시각(scheduledNanos)을 ScopedValue 로 전달해 첫 요청의 coordinated omission 을
+        // 방지한다.
         for (int i = 0; i < currentRps && !run.stopRequested().get(); i++) {
           long seq = userSequence.incrementAndGet();
           long scheduledNanos = secondStartNanos + i * intervalNanos;
           executor.submit(() ->
-              ScopedValue.where(HttpMeasuredClient.SCHEDULED_START_NANOS, scheduledNanos)
+              ScopedValue.where(
+                      HttpMeasuredClient.SCHEDULED_START_NANOS,
+                      new HttpMeasuredClient.ScheduledStart(scheduledNanos))
                   .run(() -> {
                     try {
                       scenario.executeVirtualUser(context, seq);
