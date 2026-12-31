@@ -5,7 +5,8 @@
 #   그래서 어느 main 실행이든 그 커밋까지의 테스트되지 않은 변경을 모두 테스트한 뒤에만 배포한다.
 # main: 배포 대상 경로(백엔드 · infra · 프런트엔드 · 계약 · 이 워크플로와 CI 스크립트)가 바뀌었으면 ARM 러너에서 GHCR 에 없는
 #   서비스 이미지만 빌드해 올린 뒤 서버 배포 스크립트를 부른다. 문서만 바뀐 커밋은 배포하지 않는다.
-# 수동 실행(workflow_dispatch): 경로와 상관없이 모두 돌리고, main 이면 배포한다.
+# 수동 실행(workflow_dispatch): 경로와 상관없이 모두 테스트하고, main 이면 배포한다. 이미 있는 이미지는 다시 만들지 않는다(rebuild_images 를 켜면 모두 다시 만든다).
+#   main 이 아니면 이미지를 빌드만 하고 올리지 않는다.
 # 서버는 이미지를 받기만 한다. 이미지 태그는 서비스마다 그 서비스에 영향을 주는 경로가 마지막으로 바뀐 커밋의 해시 앞 12자리다.
 #   CI 와 서버가 같은 스크립트(infra/deploy/service-image-tags.sh)로 계산한다.
 name: ci
@@ -15,6 +16,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      rebuild_images:
+        description: GHCR 에 이미 있는 이미지도 모두 다시 빌드한다(베이스 이미지 갱신 등). main 이면 같은 태그를 덮어쓴다
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,13 +38,15 @@ jobs:
   # 무엇을 테스트할지는 tests step 이, 배포할지는 filter step 이 정한다. 둘은 비교 기준이 다르다.
   # filter 는 수동 실행이 아니면 바뀐 경로로 거른다. deploy 는 PR 이 아니고 backend · frontend 경로 중 하나가 바뀌었을 때 true 다.
   # 배포할 때는 서비스마다 태그를 계산해 GHCR 에 그 태그가 없는 것만 빌드한다. 앞선 실행이 빌드하지 못한 이미지도 이때 빌드한다.
-  # 서비스 목록은 Compose 에서 읽는다(build 가 있는 서비스, 모든 profile).
+  # 서비스 목록은 Compose 에서 읽는다(build 가 있는 서비스, 모든 profile). 태그를 정하는 경로 목록은 service-image-tags.sh 에 있고,
+  # 목록이 Compose · Gradle 의존 · Dockerfile 과 어긋나면 PR 에서도 여기서 실패한다.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: read
       contents: read
+      packages: read
       pull-requests: read
     outputs:
       # 판정 step 이 실패해 출력이 없으면 전부 테스트한다.
@@ -48,12 +56,15 @@ jobs:
       frontend: ${{ steps.tests.outputs.frontend != 'false' }}
       deploy: ${{ steps.deploy.outputs.deploy == 'true' }}
       images: ${{ steps.images.outputs.services }}
-      tag: ${{ steps.images.outputs.tag }}
     steps:
       # PR 은 base 와 합친 커밋과 그 부모만, 그 밖에는 이력을 모두 받는다. 앞선 실행의 커밋과 서비스별 마지막 변경 커밋을 찾는 데 쓴다.
       - uses: actions/checkout@v7
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+      - name: Check image path lists
+        run: |
+          docker compose -f infra/compose.yaml --profile '*' config --no-interpolate --format json > "$RUNNER_TEMP/compose.json"
+          python3 .github/scripts/check_image_paths.py < "$RUNNER_TEMP/compose.json"
       - name: Test CI scripts
         run: python3 -m unittest discover -s .github/scripts
       - name: Select tests
@@ -87,33 +98,38 @@ jobs:
             ${{ github.event_name != 'pull_request' && (github.event_name == 'workflow_dispatch'
             || steps.filter.outputs.backend == 'true' || steps.filter.outputs.frontend == 'true') }}
         run: echo "deploy=$DEPLOY" >> "$GITHUB_OUTPUT"
+      # 로그인하지 않으면 GHCR 은 아직 없는 패키지(새 서비스)에 "없다"가 아니라 denied 로 답해 확인 실패와 구분할 수 없다.
+      - uses: docker/login-action@v4
+        if: steps.deploy.outputs.deploy == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - id: images
         if: steps.deploy.outputs.deploy == 'true'
         env:
-          EVENT_NAME: ${{ github.event_name }}
+          REBUILD: ${{ inputs.rebuild_images }}
         run: |
-          tags_json="$(infra/deploy/service-image-tags.sh --json "${GITHUB_SHA}")"
-          echo "service_tags=$tags_json"
-          all_services="$(docker compose -f infra/compose.yaml --profile '*' config --no-interpolate --format json \
-            | jq -c --argjson tags "$tags_json" \
-              '[.services | to_entries[] | select(.value.build)
-                | {service: .key, dockerfile: .value.build.dockerfile, module: (.value.build.args.MODULE // ""), tag: ($tags[.key] // "'"${GITHUB_SHA::12}"'")} ]')"
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            services="$all_services"
-          else
-            services="$(echo "$all_services" | jq -c '.[]' | while read -r item; do
-              svc="$(echo "$item" | jq -r '.service')"
-              tag="$(echo "$item" | jq -r '.tag')"
-              if timeout 20 docker manifest inspect "${IMAGE_REGISTRY}/${svc}:${tag}" >/dev/null 2>&1; then
-                echo "skip: ${svc}:${tag} already exists in GHCR" >&2
-              else
-                echo "$item"
-              fi
-            done | jq -sc '.')"
-          fi
-          echo "$services" | jq .
-          echo "services=$services" >> "$GITHUB_OUTPUT"
-          echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+          tags="$(infra/deploy/service-image-tags.sh --json "$GITHUB_SHA")"
+          echo "service_tags=$tags"
+          all="$(jq -c --argjson tags "$tags" '.services | to_entries[] | select(.value.build)
+            | {service: .key, dockerfile: .value.build.dockerfile, module: (.value.build.args.MODULE // ""),
+               tag: ($tags[.key] // error("no image tag for \(.key)"))}' "$RUNNER_TEMP/compose.json")"
+          services=""
+          while read -r image; do
+            name="$(jq -r '"\(.service):\(.tag)"' <<<"$image")"
+            status=1
+            if [ "$REBUILD" != "true" ]; then
+              status=0
+              .github/scripts/image_exists.sh "$IMAGE_REGISTRY/$name" || status=$?
+            fi
+            case "$status" in
+              0) echo "skip: $name already exists in GHCR" ;;
+              1) echo "build: $name"; services+="$image" ;;
+              *) echo "::error::could not check $name in GHCR; re-run this workflow"; exit 1 ;;
+            esac
+          done <<<"$all"
+          echo "services=$(jq -sc . <<<"$services")" >> "$GITHUB_OUTPUT"
 
   backend:
     needs: changes
@@ -289,21 +305,41 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.images) }}
     name: image (${{ matrix.service }})
+    # 거의 동시에 도는 두 main 실행은 같은 태그를 함께 만들 수 있다. 차례로 돌게 하고, 기다리는 동안 앞 실행이 올렸으면 건너뛴다.
+    # 덮어쓰면 내용은 같아도 다이제스트가 달라져 바뀌지 않은 컨테이너가 다시 뜬다. 기다리는 job 은 취소하지 않는다(queue: max).
+    concurrency:
+      group: image-${{ github.ref }}-${{ matrix.service }}-${{ matrix.tag }}
+      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - id: existing
+        if: ${{ !inputs.rebuild_images }}
+        env:
+          IMAGE: ${{ env.IMAGE_REGISTRY }}/${{ matrix.service }}:${{ matrix.tag }}
+        run: |
+          status=0
+          .github/scripts/image_exists.sh "$IMAGE" || status=$?
+          case "$status" in
+            0) echo "skip: $IMAGE was pushed by another run"; echo "exists=true" >> "$GITHUB_OUTPUT" ;;
+            1) ;;
+            *) exit 1 ;;
+          esac
+      - uses: docker/setup-buildx-action@v4
+        if: steps.existing.outputs.exists != 'true'
       - uses: docker/build-push-action@v7
+        if: steps.existing.outputs.exists != 'true'
         with:
           context: .
           file: ${{ matrix.dockerfile }}
           build-args: ${{ matrix.module && format('MODULE={0}', matrix.module) || '' }}
           platforms: linux/arm64
-          push: true
+          push: ${{ github.ref == 'refs/heads/main' }}
           provenance: false
           tags: ${{ env.IMAGE_REGISTRY }}/${{ matrix.service }}:${{ matrix.tag }}
           labels: |

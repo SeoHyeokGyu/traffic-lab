@@ -46,8 +46,8 @@ spring:
 - 관리 포트 health 확인, `on-failure` 재시작.
 - `discovery-server`, `config-server`, `target-db`가 정상이 된 뒤 뜬다. 앵커의 `depends_on`을 덮어쓰면 셋이 빠지므로, Kafka 등을 더할 때는 앵커의 셋까지 모두 적는다(5.2는 Kafka · Redis를 더해 다섯).
 
-서비스에는 `image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/<서비스>:${IMAGE_TAG:-dev}`와 DB 비밀번호 환경 변수(`TICKETING_DB_PASSWORD`, `SUBSCRIPTION_DB_PASSWORD`, `DELIVERY_DB_PASSWORD` 중 자기 것)를 더한다. 호스트 포트는 열지 않는다.
-CI는 Compose에서 `build`가 있는 서비스를 읽어 이미지를 빌드하고, 배포 스크립트는 Compose로 받아 띄우므로 따로 고칠 것이 없다. Prometheus는 Eureka로 대상을 찾으므로 역시 고칠 것이 없다.
+서비스에는 `image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/<서비스>:${<서비스>_IMAGE_TAG:-${IMAGE_TAG:-dev}}`(변수 이름은 대문자와 `_`, 예: `DELIVERY_SERVICE_IMAGE_TAG`)와 DB 비밀번호 환경 변수(`TICKETING_DB_PASSWORD`, `SUBSCRIPTION_DB_PASSWORD`, `DELIVERY_DB_PASSWORD` 중 자기 것)를 더한다. 호스트 포트는 열지 않는다.
+CI는 Compose에서 `build`가 있는 서비스를 읽어 바뀐 서비스의 이미지만 빌드하고, 배포 스크립트는 Compose로 받아 띄운다. 이미지 태그는 서비스에 영향을 주는 경로가 마지막으로 바뀐 커밋이라, `infra/deploy/service-image-tags.sh`의 `SERVICES`와 `service_paths`에 서비스와 경로(모듈, 의존하는 모듈)를 더해야 한다. 빠뜨리면 PR의 CI가 무엇을 더할지 알려 주며 실패한다. 새 서비스의 GHCR 패키지는 기본이 비공개일 수 있다. 첫 이미지가 올라간 뒤 공개인지 확인하고, 아니면 공개로 바꾼 다음 배포를 다시 돌린다. 서버는 로그인하지 않고 받으므로 비공개면 배포 전체가 이미지를 받는 단계에서 실패한다. Prometheus는 Eureka로 대상을 찾으므로 역시 고칠 것이 없다.
 
 지금은 profile 없이 항상 띄운다. 시나리오별 profile로 나누는 것은 대상 서비스 기동 방식(§9 #11)을 정할 때 한다.
 
