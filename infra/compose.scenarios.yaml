@@ -1,5 +1,6 @@
 # 시나리오 대상 서비스 (기능 명세 §7.1). 붙이는 방법은 docs/design/target-services.md.
 # 앵커는 include 한 파일끼리 공유되지 않아 이 파일에서 따로 정한다. 모양은 compose.platform.yaml 의 플랫폼 서비스와 같다.
+# labels 의 lab.traffic.config 는 서비스마다 둔다. 빠뜨리면 config-repo 만 바뀐 배포가 그 서비스에 적용되지 않는다(compose.platform.yaml 의 설명).
 # 호스트 포트를 열지 않는다. 부하는 gateway(/ticketing/** 등)로, 시나리오 계약(/internal/**)은 experiment-service 가 직접 부른다.
 # 지금은 profile 없이 항상 띄운다. 시나리오별 profile 로 나누는 것은 대상 서비스 기동 방식(§9 #11)을 정할 때 한다.
 
@@ -39,6 +40,8 @@ services:
       args:
         MODULE: scenarios/ticketing/services/ticketing-service
     image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/ticketing-service:${TICKETING_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-dev}}
+    labels:
+      lab.traffic.config: ${TICKETING_SERVICE_CONFIG_HASH:-dev}
     environment:
       TICKETING_DB_PASSWORD: ${TICKETING_DB_PASSWORD:?infra/.env 에 TICKETING_DB_PASSWORD 를 넣는다}
 
@@ -52,6 +55,8 @@ services:
       args:
         MODULE: scenarios/subscription/services/subscription-service
     image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/subscription-service:${SUBSCRIPTION_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-dev}}
+    labels:
+      lab.traffic.config: ${SUBSCRIPTION_SERVICE_CONFIG_HASH:-dev}
     depends_on:
       discovery-server:
         condition: service_healthy
@@ -68,4 +73,4 @@ services:
 
   # 5.3 도 같은 모양으로 붙인다. 계정 비밀번호는 target-db 가 이미 받는 값을 그대로 넘긴다.
   # delivery-service:
-  #   ...같은 모양, 계정 delivery, DELIVERY_DB_PASSWORD
+  #   ...같은 모양, 계정 delivery, DELIVERY_DB_PASSWORD, 라벨 DELIVERY_SERVICE_CONFIG_HASH
