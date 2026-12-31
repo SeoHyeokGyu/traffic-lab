@@ -20,6 +20,10 @@ spring:
                 - Path=/ticketing/**
               filters:
                 - StripPrefix=1
+              metadata:
+                # 밀리초. 대상이 멈춰 연결에 답하지 않을 때 30초(Netty 기본값) 대신 2초에 500 으로 끝낸다.
+                # 응답 제한은 두지 않는다(docs/design/overload-recovery.md §3).
+                connect-timeout: 2000
             - id: subscription
               uri: lb://subscription-service
               predicates:
