@@ -319,6 +319,8 @@ public abstract class TicketingServiceTestBase {
         "2026-12-05.2",
         new StrategySelection(axisId, strategyId),
         values,
-        new LoadSettings(LoadMode.FIXED_USERS, LoadShape.RAMP_HOLD, 1_000_000, 0, 60));
+        // 부하는 테스트가 직접 만든다. 가상 사용자 수 고정은 좌석 수와 인원 상한에 묶여 쓰지 않는다.
+        new LoadSettings(LoadMode.FIXED_RATE, LoadShape.RAMP_HOLD, 1_000_000, 0, 60)
+            .requestsPerSecond(50));
   }
 }
