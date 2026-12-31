@@ -448,7 +448,8 @@ erDiagram
 인덱스: `(created_at desc)`.
 
 - 상세를 컬럼으로 나누지 않고 `RunDetail` 그대로 둔다. 계약 스키마가 바뀌어도 테이블을 고치지 않는다. 검색 · 비교에 필요한 값이 생기면 그때 컬럼으로 뺀다.
-- 서비스가 다시 뜰 때 끝나지 않은 실험(QUEUED, PREPARING, RUNNING, VERIFYING)은 이어갈 수 없으므로 FAILED(`LOAD_ERROR`, "다시 시작")로 끝낸다. 이미 시작했던 실험은 부하 중지, `DELETE faults`, `reset`을 한 번 부른다.
+- 서비스가 다시 뜰 때 끝나지 않은 실험(QUEUED, PREPARING, RUNNING, VERIFYING)은 이어갈 수 없으므로 FAILED(`LOAD_ERROR`, "다시 시작")로 끝낸다. 이미 시작했던 실험은 부하 중지, `DELETE faults`, `reset`으로 정리한다. 대상 서비스를 제한 시간 안에 찾지 못하면 `DELETE faults`와 `reset`은 건너뛴다.
+- 저장에 실패해도 실험은 계속한다. 종료 상태는 3번까지, 그 밖의 전이는 한 번만 시도하므로 전이 행이 빠질 수 있다.
 
 ### 5.2 `run_state_transition`
 
