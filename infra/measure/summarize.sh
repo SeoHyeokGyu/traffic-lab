@@ -94,14 +94,21 @@ def range_text($digits): map(select(. != null)) | if length == 0 then "-"
     | ($hold | map(select(.outcomes | .success + .rejected + .contention + .failure > 0))) as $busy
     | ($load.rampSeconds + $load.holdSeconds) as $expected
     | ([range(1; $expected + 1)] - (.metrics | map(.second))) as $missing
-    | {name, step, state, $from, $to, $missing, empty: (($hold | length) - ($busy | length)), $expected,
+    # 옛 메타는 commit 만 있다. 조건 문자열을 그대로 둔다.
+    | (if has("deployedCommit") then "배포 " + (if .deployedCommit == "" then "미기록" else .deployedCommit[0:12] end)
+       else "커밋 " + .commit end) as $version
+    | (if has("serviceImages") then .serviceImages | to_entries | sort_by(.key)
+         | if . == [] then "미기록" else map("\(.key)=\(.value)") | join(", ") end
+       else null end) as $images
+    | (.serviceConfigs // {} | to_entries | sort_by(.key) | map("\(.key)=\(.value)") | join(", ")) as $configs
+    | {name, step, state, $images, $configs, $from, $to, $missing, empty: (($hold | length) - ($busy | length)), $expected,
        # 조건이 다른 실행을 한 줄로 합치지 않는다.
        condition: ([.detail.scenarioId + "/" + .detail.strategy.strategyId, .mode, $load.shape,
                     "증가 \($load.rampSeconds)초 유지 \($load.holdSeconds)초",
                     (if .mode == "FIXED_USERS" then "요청 간격 \($load.thinkTimeMillis // 0)ms" else "가상 사용자 상한 \($load.virtualUsers)" end),
                     (.detail.settings.settings // {} | if . == {} then empty else "설정 " + tojson end),
                     (.detail.faults // [] | if . == [] then empty else "장애 " + tojson end),
-                    "커밋 " + .commit, "Compose " + .composeConfigSha256[0:12]] | join(", ")),
+                    $version, "Compose " + .composeConfigSha256[0:12]] | join(", ")),
        tps: ($hold | map(.tps) | mean),
        p50: ($busy | map(.latencyMillis.p50) | median), p95: ($busy | map(.latencyMillis.p95) | median),
        p99: ($busy | map(.latencyMillis.p99) | median), wholeP99: .detail.summary.latencyMillis.p99,
@@ -114,9 +121,17 @@ def range_text($digits): map(select(. != null)) | if length == 0 then "-"
        swap: (if $from then $host | between($from; $to) | swap_rate else null end),
        hostCpu: (if $from then $host | between($from; $to) | rate("host_cpu_cores") else null end),
        memUsed: (if $from then $host | between($from; $to) | map(select(.mem_available_mib != null and .mem_total_mib != null) | 1 - .mem_available_mib / .mem_total_mib) | max else null end)})
-| (map(.condition) | unique) as $conditions
-| map(.condition as $c | . + {label: ("조건 " + ($conditions | index($c) + 1 | tostring))}) as $runs
-| ($conditions | to_entries[] | "조건 \(.key + 1): \(.value)"),
+# 서비스별 이미지와 설정 해시까지 같아야 같은 조건이다. 배열이 아니라 문자열 키를 쓴다(index 는 배열을 부분열로 찾는다).
+| map(. + {shown: (.condition + if .images then "\n" + .images else "" end)})
+| map(. + {key: (.shown + if .configs == "" then "" else "\n" + .configs end)})
+| (map(.key) | unique) as $conditions
+| (INDEX(.key)) as $first
+# 설정 해시는 길어서, 그것만 다른 조건이 있을 때만 적는다.
+| ([$first[]] | group_by(.shown) | map(select(length > 1) | .[0].shown)) as $configOnly
+| map(.key as $k | . + {label: ("조건 " + ($conditions | index($k) + 1 | tostring))}) as $runs
+| ($conditions | to_entries[] | $first[.value] as $c | "조건 \(.key + 1): \($c.condition)",
+    (if $c.images then "이미지(조건 \(.key + 1)): \($c.images)" else empty end),
+    (if $c.shown | IN($configOnly[]) then "설정 해시(조건 \(.key + 1)): \(if $c.configs == "" then "없음" else $c.configs end)" else empty end)),
   "지연은 유지 구간 초당 백분위의 중앙값(ms), TPS · 실패율 · CPU 는 유지 구간 평균이다. CPU 단위는 코어다.",
   "",
   "### 실행별", "",
