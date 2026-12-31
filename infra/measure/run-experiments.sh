@@ -23,6 +23,9 @@
 #   deployedCommit 은 배포 스크립트가 남긴 ~/.traffic-lab-deploy.last 의 값이다. 손으로 띄워 기록이 없으면 비어 있다.
 #   serviceImages · serviceConfigs 는 떠 있는 traffic-lab 컨테이너의 서비스 → 이미지 태그 · 설정 해시 라벨이다.
 #   이미지 태그가 배포 커밋의 것과 다르면 경고한다.
+#   restartCounts 는 gateway · ticketing-service · load-runner 의 실행 전(before) · 후(after) Docker 재시작 횟수다. 모르면 null 이다.
+#   실행 중에 달라졌거나 끝난 뒤 떠 있지 않으면 경고한다. 손으로 다시 띄우면 횟수가 0부터라 달라지지 않을 수 있다. gateway 가 죽었다 떠도 실험은 COMPLETED 로 끝나므로 그 실행을 이 값으로 거른다.
+# 실험을 만들기 직전에 이 세 컨테이너 중 healthy 가 아닌 것이 있으면 멈춘다. 컨테이너가 없거나 docker 가 답하지 않으면 알리고 계속한다.
 # COMPLETED 가 아닌 상태로 끝나면 남은 계단을 돌리지 않는다. 나머지 중단 조건(설계 §4.2 단계 3)은 사람이 보고 Ctrl-C 로 멈춘다.
 # 멈추거나 터미널이 끊기면 돌고 있던 실험을 취소 API 로 끝내고, 그때까지의 결과를 저장한 뒤 배포 잠금을 놓는다.
 # Compose 덮어쓰기 파일을 쓰면 COMPOSE_FILE 로 넣는다. -f 로 준 파일은 Compose 설정 해시에 들어가지 않는다.
@@ -39,6 +42,10 @@ MEMORY_WARN_PERCENT=85
 OVERHEAD_SECONDS=450
 CANCEL_WAIT_SECONDS=120
 MAX_POLL_FAILURES=10
+# 과부하 때 죽었다 다시 뜰 수 있는 대상과 부하 생성기 (docs/design/overload-recovery.md §4.3).
+WATCHED_SERVICES="gateway ticketing-service load-runner"
+# 시험할 때만 바꾼다.
+DOCKER_TIMEOUT_SECONDS="${MEASURE_DOCKER_TIMEOUT:-20}"
 
 usage() {
   echo "usage: run-experiments.sh -c <config.json> -o <dir> [-s \"steps\"] [-n repeat] [-w idle_s] [-u base_url] [-L]" >&2
@@ -131,6 +138,33 @@ check_drift() {
   [[ -z "$different" ]] || log "WARNING running images differ from deployed commit ${sha:0:12}: $different"
 }
 
+# 과부하 직후에는 docker 가 늦게 답할 수 있다. 취소하는 중에도 부르므로 끝없이 기다리지 않는다. macOS 에는 timeout 이 없을 수 있다.
+bounded_docker() {
+  if command -v timeout >/dev/null; then timeout -k 5 "$DOCKER_TIMEOUT_SECONDS" docker "$@"; else docker "$@"; fi
+}
+
+# WATCHED_SERVICES 컨테이너의 {서비스: {state, health, restarts}}. 하나도 없으면 {} 이고, docker 에서 읽지 못하면 실패한다.
+# 죽어 있는 것도 봐야 하므로 -a 를 준다. docker inspect 는 ps 와 달리 형식의 \t 를 탭으로 바꾸지 않아 빈칸으로 나눈다.
+read_watched_state() {
+  local ids listed
+  ids="$(bounded_docker ps -aq --filter label=com.docker.compose.project=traffic-lab \
+    --filter label=com.docker.compose.oneoff=False)" || return 1
+  [[ -n "$ids" ]] || { echo '{}'; return 0; }
+  # shellcheck disable=SC2086  # ID 를 하나씩 넘긴다
+  listed="$(bounded_docker inspect --format \
+    '{{index .Config.Labels "com.docker.compose.service"}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}}' \
+    $ids)" || return 1
+  jq -Rnc --arg watched "$WATCHED_SERVICES" '($watched | split(" ")) as $watched
+    | [inputs | split(" ") | select(length == 4 and (.[0] | IN($watched[])))]
+    | sort | map({(.[0]): {state: .[1], health: .[2], restarts: (.[3] | tonumber)}}) | add // {}' <<<"$listed"
+}
+
+# 목록을 받은 뒤 다른 컨테이너가 하나라도 사라지면 inspect 가 실패하므로 한 번 더 읽는다.
+watched_state() { read_watched_state || read_watched_state; }
+
+# 재시작 횟수만 남긴다. 모르면 null 이다.
+restart_counts() { jq -c 'if . == {} then null else map_values(.restarts) end' <<< "$1"; }
+
 # 9>&- 는 함수 안의 모든 자식에게 적용된다.
 deployed="$(deployed_commit 9>&-)"
 [[ -n "$deployed" ]] || log "note: deployed commit not recorded; no valid commit in $DEPLOYED_FILE"
@@ -157,7 +191,26 @@ save_run() {
   fetch -o "$run_prefix.detail.json" "$base_url/api/runs/$active_run" || return 1
   fetch -o "$run_prefix.metrics.json" "$base_url/api/runs/$active_run/metrics" || return 1
   jq --arg runId "$active_run" --arg state "$1" --argjson loadStart "${load_start:-null}" --argjson loadEnd "${load_end:-null}" \
-    '. + {runId: $runId, state: $state, loadStartEpoch: $loadStart, loadEndEpoch: $loadEnd}' <<< "$run_meta" > "$run_prefix.meta.json"
+    '. + {runId: $runId, state: $state, loadStartEpoch: $loadStart, loadEndEpoch: $loadEnd}' <<< "$run_meta" > "$run_prefix.meta.json" \
+    || return 1
+  # 결과를 다 남긴 뒤에 본다. docker 가 늦거나 답하지 않아도 이 실행은 요약에 들어간다.
+  save_restarts || log "note: restart counts not recorded for this run" || true
+}
+
+# 실행 뒤의 재시작 횟수를 메타에 넣고, 실행 전과 다르거나 떠 있지 않은 서비스를 알린다. 실행 전이나 후를 모르면 실패한다.
+save_restarts() {
+  local watched after different stopped
+  watched="$(watched_state 9>&- 2>/dev/null)" || return 1
+  after="$(restart_counts "$watched" 9>&-)" || return 1
+  [[ "$after" != null ]] || return 1
+  jq --argjson after "$after" '.restartCounts.after = $after' "$run_prefix.meta.json" > "$run_prefix.meta.json.tmp" \
+    && mv -f "$run_prefix.meta.json.tmp" "$run_prefix.meta.json" || return 1
+  stopped="$(jq -r 'to_entries | map(select(.value.state != "running") | "\(.key) is \(.value.state)") | join("; ")' <<< "$watched")" || return 1
+  [[ -z "$stopped" ]] || log "WARNING not running after this run: $stopped" || true
+  [[ "$restarts_before" != null ]] || return 1
+  different="$(jq -rn --argjson before "$restarts_before" --argjson after "$after" \
+    '[$before + $after | keys[] | select($before[.] != $after[.]) | "\(.) \($before[.] // "none") -> \($after[.] // "none")"] | join(", ")')" || return 1
+  [[ -z "$different" ]] || log "WARNING restarted during this run: $different" || true
 }
 
 cleanup() {
@@ -240,7 +293,25 @@ create_run() {
   [[ -z "$pending" ]] || exit "$pending"
 }
 
-load_start="" load_end=""
+# 세 컨테이너가 healthy 인지 보고 재시작 횟수를 restarts_before 에 넣는다.
+check_health() {
+  local watched service missing="" unhealthy
+  if ! watched="$(watched_state 9>&- 2>/dev/null)"; then
+    restarts_before=null
+    log "note: health not checked; docker did not answer"
+    return 0
+  fi
+  restarts_before="$(restart_counts "$watched" 9>&-)"
+  for service in $WATCHED_SERVICES; do
+    [[ "$watched" == *"\"$service\":"* ]] || missing+=" $service"
+  done
+  [[ -z "$missing" ]] || log "note: health not checked, no container:$missing"
+  unhealthy="$(jq -r 'to_entries | map(select(.value.state != "running" or .value.health != "healthy")
+    | "\(.key) is \(.value.state), \(.value.health)") | join("; ")' <<< "$watched" 9>&-)"
+  [[ -z "$unhealthy" ]] || die "not started: $unhealthy"
+}
+
+load_start="" load_end="" restarts_before=null
 run_once() {
   local step=$1 round=$2 request state failures=0 deadline idle_start posted
   number=$((number + 1))
@@ -249,12 +320,14 @@ run_once() {
 
   idle_start="$(date +%s)"
   pause "$idle"
+  check_health
   request="$(jq -c --argjson step "$step" ".run.load.$step_field = \$step" <<< "$base_request")"
   posted="$(date +%s)"
   run_meta="$(jq -n --arg mode "$mode" --argjson step "$step" --argjson round "$round" --arg deployed "$deployed" \
-    --argjson running "$running" --arg composeHash "$compose_hash" --argjson idleStart "$idle_start" --argjson posted "$posted" \
+    --argjson running "$running" --arg composeHash "$compose_hash" --argjson idleStart "$idle_start" --argjson posted "$posted" --argjson restarts "$restarts_before" \
     '{mode: $mode, step: $step, round: $round, deployedCommit: $deployed, serviceImages: $running.images, serviceConfigs: $running.configs,
-      composeConfigSha256: $composeHash, idleStartEpoch: $idleStart, postedEpoch: $posted}')"
+      composeConfigSha256: $composeHash, idleStartEpoch: $idleStart, postedEpoch: $posted,
+      restartCounts: {before: $restarts, after: null}}')"
   create_run "$request"
   log "run $number: $step_field=$step, round $round/$repeat, id $active_run"
 
