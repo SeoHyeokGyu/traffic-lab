@@ -71,7 +71,7 @@ class Repo:
 
     def __init__(self, root):
         self.root = Path(root)
-        self.reads = []  # (모듈 밖의 경로, 읽는 모듈)
+        self.reads = []  # (모듈 밖의 경로, 읽는 모듈, 그렇게 적힌 파일)
         self.unknown = []  # 따라갈 수 없는 의존
         self.modules = self._read_settings()
         self.dependents = {module: set() for module in self.modules}
@@ -142,7 +142,7 @@ class Repo:
         else:
             # 읽는 파일이 옆의 파일을 다시 읽을 수 있어(Compose 의 include 등) 폴더째로 본다.
             is_file = (self.root / target).is_file()
-            self.reads.append(((posixpath.dirname(target) if is_file else "") or target, module))
+            self.reads.append(((posixpath.dirname(target) if is_file else "") or target, module, path))
 
     def _module_of(self, name):
         """태스크 경로(:a:b:jar)일 수도 있어 가장 긴 모듈 이름을 찾는다."""
@@ -198,7 +198,7 @@ def select(changed, repo):
 
 def select_path(path, repo, selection):
     read = False
-    for target, reader in repo.reads:
+    for target, reader, _ in repo.reads:
         if path == target or path.startswith(target + "/"):
             read = True
             selection.add(f"`{reader}`가 읽는 파일", path, repo.with_dependents(reader))

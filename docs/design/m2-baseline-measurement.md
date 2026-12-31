@@ -197,7 +197,7 @@ B의 M2 항목(`milestones.md:147`)이 닫히는 조건을 숫자로 적는다. 
 
 **서버에서 컨테이너를 손으로 다시 만들 때**
 
-- 서버의 `infra/`에서 `IMAGE_TAG`에 서버 저장소 `HEAD`의 앞 12자리를 넣고 띄운다: `IMAGE_TAG=$(git rev-parse HEAD | cut -c1-12) docker compose up -d --no-build --pull never`. `dev` 태그를 쓰거나 서버에서 빌드하지 않게 하려는 것이다.
+- 서버의 `infra/`에서 서버 저장소 `HEAD`의 서비스별 이미지 태그를 넣고 띄운다: `tags="$(deploy/service-image-tags.sh HEAD)" && (eval "$tags" && docker compose up -d --no-build --pull never)`. `dev` 태그를 쓰거나 서버에서 빌드하지 않게 하려는 것이다.
 - `HEAD`는 배포가 실패하면 배포된 커밋과 다를 수 있다. 먼저 `~/.traffic-lab-deploy.last`와 같은지 보고, 다르면 배포를 성공시킨 뒤에 한다.
 - `PROMETHEUS_CONFIG_HASH` 없이 전체를 `up`하면 `prometheus`도 다시 만들어진다.
 - 서비스를 내릴 때는 `docker compose stop <서비스>`면 된다.
@@ -208,7 +208,7 @@ B의 M2 항목(`milestones.md:147`)이 닫히는 조건을 숫자로 적는다. 
 
 3번(하루 관찰)만 traffic-lab을 내린 채 먼저 한다. 2026-12-22 주에 시작한다(A의 M2가 12/28에 끝난다). 하루 관찰은 2026-12-23 00:48 KST에 시작했고 2026-12-24 00:48 KST에 끝난다. 관찰하는 동안에는 배포 대상 경로의 변경을 `main`에 머지하지 않는다. 머지하면 traffic-lab이 자동으로 다시 배포된다. 1 · 2 · 4번은 traffic-lab이 떠 있어야 하므로 다시 띄운 직후, 단계 1을 시작할 때 한다(§9 #12).
 
-1. 보통의 배포로 띄운다. `gh workflow run ci.yml --ref main`을 실행하거나, 머지에 따른 자동 배포를 쓴다. 서버의 `infra/`에서 Compose를 손으로 실행하면 `IMAGE_TAG`가 `dev`로 남는데, 서버에는 그 이미지가 없어 Compose가 서버에서 빌드하려 할 수 있다. `sample-service`가 뜨려면 서버의 `COMPOSE_PROFILES`에 `sample`이 있어야 한다. 이때 확인한다.
+1. 보통의 배포로 띄운다. `gh workflow run ci.yml --ref main`을 실행하거나, 머지에 따른 자동 배포를 쓴다. 서버의 `infra/`에서 Compose를 손으로 실행하면 이미지 태그가 `dev`로 남는데, 서버에는 그 이미지가 없어 Compose가 서버에서 빌드하려 할 수 있다. `sample-service`가 뜨려면 서버의 `COMPOSE_PROFILES`에 `sample`이 있어야 한다. 이때 확인한다.
 2. JVM이 컨테이너를 어떻게 보는지 기록한다. 서비스마다 `docker compose exec <서비스> java -XX:+PrintFlagsFinal -version`에서 GC 종류와 `ActiveProcessorCount`, 힙 최대를 적는다(§2.2의 미확인 항목).
 3. 다른 앱의 CPU와 호스트 메모리를 본다. 측정 도구를 하루 동안 1분 간격으로 돌려, 다른 앱 합계 CPU(코어)의 시간대별 중앙값과 최대를 낸다. 컨테이너 밖에서 쓰는 CPU가 있으므로(§2.1) 호스트 전체 CPU와 컨테이너 밖 CPU도 함께 본다. 요약 스크립트 `summarize.sh host`(PR #35)의 "호스트 CPU 중앙값", "호스트 CPU 최대", "컨테이너 밖 CPU 중앙값" 열이다. 같은 하루 동안 `MemAvailable`과 스왑 사용량을 기록해 `MemAvailable`의 최솟값(§5.4의 예산에 쓴다)과 스왑 사용량을 낸다. traffic-lab은 내려간 상태로 둔다. 측정에 쓸 시간대는 §5.6의 규칙으로 여기서 고른다.
 4. 관문 1을 확인한다.
