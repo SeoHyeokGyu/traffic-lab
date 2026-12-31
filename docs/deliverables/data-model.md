@@ -9,12 +9,15 @@
 - 대상 DB는 시나리오마다 스키마 하나(`ticketing`, `subscription`, `delivery`)를 쓰고, 서비스는 자기 스키마 권한만 가진 계정으로 붙는다(결정 004).
 - 모든 행에 `run_id`(uuid)를 둔다. `reset`은 `run_id`로 지우고, `prepare`는 새 데이터를 만들기 전에 남은 행을 한 번 더 지운다(§4.7).
 - Redis 키와 Kafka 메시지에도 `runId`를 넣는다. Redis 키는 `<시나리오>:{runId}:...` 형식이라 `reset`이 접두어로 지운다.
-- 시각은 `timestamptz`, 이름은 `snake_case`. 스키마는 각 서비스의 Flyway 마이그레이션으로 만든다(결정 016).
+- 시각은 `timestamptz`, 이름은 `snake_case`. 테이블과 인덱스는 각 서비스의 Flyway 마이그레이션으로 만든다(결정 016). 대상 DB의 스키마와 계정은 `target-db`가 처음 뜰 때 초기화 스크립트(`infra/target-db/init/`)가 만든다.
 - 검증에 쓰는 값이 부하 쪽 집계(load-runner)에만 있으면 "출처: 부하 집계"로 적는다. 대상 서비스는 그 값을 갖지 않는다.
 
 ## 2. 5.1 좌석 지정 티켓 예매 (담당 A)
 
 스키마 `ticketing`. 사람 테이블은 두지 않는다. 가상 사용자 ID(예: `u-31`)를 그대로 쓴다.
+외래 키를 두지 않는다. 외래 키는 삽입마다 부모 행에 락을 걸어 락 전략 비교에 섞인다. 아래 그림의 선은 값으로 이어지는 관계다.
+
+지금 구현한 전략은 "대기열 없음", "락 없음", "DB 비관적 락"이다. 나머지 전략이 쓰는 컬럼, Redis 키, 검증식, 지표는 설계이며 해당 절에 "미구현"으로 적는다.
 
 ```mermaid
 erDiagram
@@ -45,7 +48,7 @@ erDiagram
 
 ### 2.1 `seat`
 
-`prepare`가 좌석 수만큼 만든다. 한 열에 25석.
+`prepare`가 `payment`, `seat_hold`, `seat`를 `TRUNCATE`로 비운 뒤 좌석 수만큼 만든다. 실험은 한 번에 하나라 남은 행은 모두 이전 실험 것이다. 한 열에 25석.
 
 | 컬럼 | 타입 | 설명 |
 | --- | --- | --- |
@@ -54,9 +57,9 @@ erDiagram
 | `row_label` | text | 열 (`A`, `B`, ...) |
 | `seat_number` | int | 열 안의 번호 |
 | `status` | text | `AVAILABLE`, `HELD`, `SOLD` |
-| `version` | int | 낙관적 락 버전 |
-| `current_hold_id` | uuid null | 지금 점유 중이거나 판매된 점유 |
-| `fencing_token` | bigint null | Redis 분산 락에서 마지막으로 반영된 토큰. 더 작은 토큰의 갱신은 거절한다 |
+| `version` | int | 낙관적 락 버전. 0에서 시작하고, 전략과 상관없이 점유 · 결제 · 만료가 좌석을 갱신할 때마다 1 올린다. 이 값으로 충돌을 감지하는 전략은 미구현 |
+| `current_hold_id` | uuid null | 지금 점유 중이거나 판매된 점유. 만료로 풀리면 비운다 |
+| `fencing_token` | bigint null | Redis 분산 락에서 마지막으로 반영된 토큰. 더 작은 토큰의 갱신은 거절한다. 미구현이라 항상 비어 있다 |
 | `updated_at` | timestamptz | |
 
 ### 2.2 `seat_hold`
@@ -74,8 +77,8 @@ erDiagram
 | `expires_at` | timestamptz | `held_at` + 점유 유지 시간 |
 | `paid_at` | timestamptz null | |
 | `expired_at` | timestamptz null | 만료 작업이 푼 시각 |
-| `admission_ticket_id` | text null | Redis 대기열 전략에서 쓴 입장 표 |
-| `admission_token_expires_at` | timestamptz null | 점유할 때 확인한 입장 토큰의 만료 시각 |
+| `admission_ticket_id` | text null | Redis 대기열 전략에서 쓴 입장 표. 미구현이라 항상 비어 있다 |
+| `admission_token_expires_at` | timestamptz null | 점유할 때 확인한 입장 토큰의 만료 시각. 미구현이라 항상 비어 있다 |
 
 인덱스: `(run_id, seat_id)`, `(run_id, status, expires_at)` (만료 작업용).
 
@@ -95,6 +98,8 @@ erDiagram
 
 ### 2.4 Redis (Redis 대기열, Redis 분산 락)
 
+미구현. `ticketing-service`는 아직 Redis를 쓰지 않는다. 아래는 설계다.
+
 | 키 | 형식 | 내용 |
 | --- | --- | --- |
 | `ticketing:{runId}:queue` | sorted set | 대기 중인 입장 표. 점수 = 진입 순번 |
@@ -113,19 +118,23 @@ erDiagram
 | --- | --- | --- |
 | `noDoubleSale` 같은 좌석이 두 명 이상에게 확정된 건수 = 0 | 전체 | `seat_hold`: `status = 'PAID'`를 `seat_id`로 묶어 2건 이상인 좌석 수 |
 | `confirmedEqualsPaid` 확정된 좌석 수 = 결제 완료 수 | 전체 | `seat`: `status = 'SOLD'` 수 / `payment` 행 수 |
-| `noStaleHold` 만료됐는데 점유로 남은 좌석 = 0 | 전체 | `seat_hold`: `status = 'HELD'`이고 `expires_at` < 검증 시각 - 1초(만료 작업 주기). VERIFYING 유예 시간이 지난 뒤 센다 |
+| `noStaleHold` 만료됐는데 점유로 남은 좌석 = 0 | 전체 | `seat_hold`: `status = 'HELD'`이고 `expires_at` < 검증 시각 - 1초(만료 작업 주기). VERIFYING 유예 시간이 지난 뒤, 기준 시각을 정하고 만료 작업이 한 번 더 끝나기를 기다렸다가(최대 5초) 센다 |
 | `holdResponsesRecorded` 점유 성공 응답 수 = 기록된 점유 수 | 전체 | 대상 서비스가 201로 답한 횟수(계약의 `verify`는 부하 집계를 넘기지 않는다) / `seat_hold` 행 수. 응답이 부하 생성기에 닿지 못한 경우(타임아웃, 끊긴 연결)는 잡지 못한다 |
-| `noHoldWithoutToken` 입장 토큰 없이 또는 만료된 토큰으로 처리된 점유 = 0 | Redis 대기열 | `seat_hold`: `admission_ticket_id`가 없거나 `held_at` > `admission_token_expires_at`. Redis 입장 표에 그 표가 있는지도 본다 |
-| `admissionOrder` 입장 순서가 진입 순서와 어긋난 건수 = 0 | Redis 대기열 | Redis 입장 표: `admittedSecond` 순으로 정렬했을 때 앞 초에 입장한 표의 `enteredSeq`가 뒤 초의 것보다 큰 경우. 같은 초 안은 따지지 않는다 |
-| `admissionRate` 초당 입장 인원 ≤ 허용 인원 | Redis 대기열 | `ticketing:{runId}:admitted:{epochSecond}`의 최댓값 |
-| `tokenBucketRate` 초당 통과 요청 수 ≤ 충전량 + 버킷 크기 | 토큰 버킷 | 출처: 부하 집계의 초당 429가 아닌 점유 요청 수 |
+| `noHoldWithoutToken` (미구현) 입장 토큰 없이 또는 만료된 토큰으로 처리된 점유 = 0 | Redis 대기열 | `seat_hold`: `admission_ticket_id`가 없거나 `held_at` > `admission_token_expires_at`. Redis 입장 표에 그 표가 있는지도 본다 |
+| `admissionOrder` (미구현) 입장 순서가 진입 순서와 어긋난 건수 = 0 | Redis 대기열 | Redis 입장 표: `admittedSecond` 순으로 정렬했을 때 앞 초에 입장한 표의 `enteredSeq`가 뒤 초의 것보다 큰 경우. 같은 초 안은 따지지 않는다 |
+| `admissionRate` (미구현) 초당 입장 인원 ≤ 허용 인원 | Redis 대기열 | `ticketing:{runId}:admitted:{epochSecond}`의 최댓값 |
+| `tokenBucketRate` (미구현) 초당 통과 요청 수 ≤ 충전량 + 버킷 크기 | 토큰 버킷 | 출처: 부하 집계의 초당 429가 아닌 점유 요청 수. 계약의 `verify`는 부하 집계를 넘기지 않아 대상 서비스가 계산할 수 없다. 어디서 계산할지는 구현할 때 정한다 |
+
+구현한 검증식은 모두 한 트랜잭션(REPEATABLE READ, 읽기 전용)에서 읽어 같은 순간을 본다.
 
 ### 2.6 시나리오 지표와 쓰는 값
 
-| 지표 | 출처 |
-| --- | --- |
-| 대기열 길이, 입장 인원, 점유 만료로 풀린 좌석 수, 중복 판매 수, 락 대기 시간, 재시도 횟수 | 대상 서비스가 `/actuator/prometheus`로 내보냄 (`run_id` 레이블) |
-| 대기 시간, 순번 확인 요청 수, 포기율, 좌석 점유 성공률, 결제 지연 | 부하 집계 |
+| 지표 | 출처 | 상태 |
+| --- | --- | --- |
+| 점유 만료로 풀린 좌석 수(`ticketing_hold_expired_total`), 중복 판매 수(`ticketing_double_sold`), 락 대기 시간(`ticketing_lock_wait_seconds`) | 대상 서비스가 `/actuator/prometheus`로 내보냄 (`run_id` 레이블) | 구현 |
+| 대기열 길이(`ticketing_queue_length`), 입장 인원(`ticketing_admitted_total`), 재시도 횟수(`ticketing_optimistic_retry_total`) | 위와 같음 | 미구현 |
+| 좌석 점유 성공률, 결제 지연 | 부하 집계 | 구현 |
+| 대기 시간, 순번 확인 요청 수, 포기율 | 부하 집계 | 미구현 |
 
 ## 3. 5.2 공모주 청약 (담당 B)
 
@@ -436,6 +445,8 @@ erDiagram
 | `updated_at` | timestamptz | 마지막 저장 시각 |
 | `detail` | jsonb | 계약의 `RunDetail` 전체(설정, 장애, 요약, 검증 결과, 종료 사유) |
 
+인덱스: `(created_at desc)`.
+
 - 상세를 컬럼으로 나누지 않고 `RunDetail` 그대로 둔다. 계약 스키마가 바뀌어도 테이블을 고치지 않는다. 검색 · 비교에 필요한 값이 생기면 그때 컬럼으로 뺀다.
 - 서비스가 다시 뜰 때 끝나지 않은 실험(QUEUED, PREPARING, RUNNING, VERIFYING)은 이어갈 수 없으므로 FAILED(`LOAD_ERROR`, "다시 시작")로 끝낸다. 이미 시작했던 실험은 부하 중지, `DELETE faults`, `reset`을 한 번 부른다.
 
@@ -452,6 +463,8 @@ erDiagram
 | `occurred_at` | timestamptz | |
 | `reason_code` | varchar(32) null | 종료 상태로 옮길 때 `EndReason.code` |
 | `reason_message` | text null | 종료 사유 설명 |
+
+인덱스: `(run_id, id)`.
 
 ### 5.3 아직 없는 것
 
