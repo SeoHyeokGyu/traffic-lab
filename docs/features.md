@@ -876,13 +876,13 @@ Java와 Spring 버전은 루트에서 한 번에 맞춘다. 가상 사용자 시
 | 5 | 시나리오 선택과 담당 배정 | [시나리오 후보](scenario-candidates.md) §6에서 정한다 | **조합 D로 정함** (후보 문서 §5.4). 담당은 A=5.1, B=5.2, C=5.3으로 정함 ([결정 기록 005](deliverables/decisions/005-scenario-owners.md)) | 1주차 |
 | 6 | 부하 방식 기본값 | 가상 사용자 수 고정 / 초당 요청 수 고정 | **실험마다 선택, 기본값은 초당 요청 수 고정** ([결정 기록 008](deliverables/decisions/008-load-mode.md)) | 2주차 |
 | 7 | Gateway 구현 방식 | WebFlux 판 (Redis 토큰 버킷 rate limit 제공) / WebMVC 판 (rate limit이 Bucket4j 기반) | **WebFlux 판으로 정함** ([결정 기록 002](deliverables/decisions/002-gateway-webflux.md)) | 1주차 (인프라 구성 전) |
-| 8 | 플랫폼 서비스 수 | 다섯 개 유지 / 지표 수집 · 장애 주입을 `experiment-service` 모듈로 합침 | **합쳐서 시작으로 정함**. 기준 측정 후 다시 본다 ([결정 기록 010](deliverables/decisions/010-platform-service-count.md)) | 2주차 |
+| 8 | 플랫폼 서비스 수 | 다섯 개 유지 / 지표 수집 · 장애 주입을 `experiment-service` 모듈로 합침 | **합친 채로 두기로 정함**. 기준 측정의 메모리 예산과 지금 상한(추측값)으로 다시 계산했고, 자원 상한을 다시 정하면 다시 본다 ([결정 기록 010](deliverables/decisions/010-platform-service-count.md)) | 2주차 |
 | 9 | 대상 서비스 소유 | 시나리오끼리 공유 / 시나리오마다 따로 | **시나리오마다 따로로 정함** ([결정 기록 009](deliverables/decisions/009-target-service-ownership.md)) | 2주차 |
 | 10 | 플랫폼 API 진입점 | 부하와 같은 Gateway / 별도 진입점 | **별도 진입점으로 정함** ([결정 기록 003](deliverables/decisions/003-platform-api-entry.md)) | 1주차 (인프라 구성 전) |
-| 11 | 대상 서비스 기동 방식 | 사람이 Compose profile로 띄움 / 플랫폼이 준비 단계에서 띄움 | 사람이 띄우는 방식으로 시작한다(§7.1). 자원 상한 선택(F-EXP-05)을 넣을 때 플랫폼 기동으로 바꾼다 | M2 기준 측정 후 |
+| 11 | 대상 서비스 기동 방식 | 사람이 Compose profile로 띄움 / 플랫폼이 준비 단계에서 띄움 | **사람이 profile로 띄우는 방식으로 정함**. Compose 적용은 후속 작업이다. 자원 상한을 다시 정하거나 자원 상한 선택(F-EXP-05)을 넣을 때 다시 본다 ([결정 기록 020](deliverables/decisions/020-target-service-startup.md)) | M2 기준 측정 후 |
 | 12 | 플랫폼 DB와 대상 DB | 같은 PostgreSQL / 따로 | **따로 두기로 정함**. 대상용 안에서는 시나리오마다 스키마를 나눈다 ([결정 기록 004](deliverables/decisions/004-platform-target-db.md)) | 1주차 (인프라 구성 전) |
 
-굵게 쓴 항목은 결정한 것이다. #4는 기준 측정으로 정하고, #11은 권장안으로 시작하며 아직 결정하지 않았다.
+굵게 쓴 항목은 결정한 것이다. #4는 기준 측정으로 정한다.
 
 ## 10. 참고 자료
 
