@@ -15,3 +15,9 @@ spring:
       # 대기열 · 분산 락 전략용. Redis 클라이언트는 그 전략을 넣을 때 붙인다.
       host: redis
       port: 6379
+
+# 서버 시험용. 머지하지 않는다(docs/design/overload-recovery.md §6.2).
+ticketing:
+  load-limit:
+    max-requests-per-second: 400
+    max-hold-requests-per-second: 1600
