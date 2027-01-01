@@ -78,7 +78,7 @@ pnpm install
 VITE_USE_MOCK=true pnpm dev
 ```
 
-> **주의:** `pnpm dev`를 실제 백엔드에 붙이면 `/api` 호출이 실패한다. `vite.config.ts`가 `/api`를 `gateway`(8080)로 넘기는데 `gateway`에는 `/api` 라우트가 없다. 고치기 전에는 실제 백엔드는 8000의 화면으로 확인한다.
+실제 백엔드에 붙일 때는 `VITE_USE_MOCK` 없이 `pnpm dev`만 실행한다. `/api`는 `edge`(8000), `/subscription`은 `gateway`(8080)로 넘어간다. `EDGE_HOST_PORT`를 바꿨으면 Vite가 `infra/.env`를 읽지 않으므로 `EDGE_HOST_PORT=18000 pnpm dev`처럼 같이 준다.
 
 ### 내리기
 
