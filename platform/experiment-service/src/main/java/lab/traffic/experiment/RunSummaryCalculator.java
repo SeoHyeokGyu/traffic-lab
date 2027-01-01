@@ -13,6 +13,7 @@ import lab.traffic.contract.model.MetricSample;
 import lab.traffic.contract.model.OutcomeCounts;
 import lab.traffic.contract.model.Phase;
 import lab.traffic.contract.model.SummaryMetrics;
+import lab.traffic.experiment.ServerMetrics.SettledMetrics;
 
 /**
  * 1초 지표로 결과 요약(§4.4)을 만든다. WARMUP 구간은 뺀다.
@@ -32,6 +33,10 @@ final class RunSummaryCalculator {
   private RunSummaryCalculator() {}
 
   static SummaryMetrics summarize(List<MetricSample> samples) {
+    return summarize(samples, SettledMetrics.NONE);
+  }
+
+  static SummaryMetrics summarize(List<MetricSample> samples, SettledMetrics settled) {
     List<MetricSample> effective =
         samples.stream().filter(s -> s.getPhase() != Phase.WARMUP).toList();
     if (effective.isEmpty()) {
@@ -42,7 +47,8 @@ final class RunSummaryCalculator {
           .latencyMillis(new LatencyPercentiles())
           .errorRate(0.0)
           .rejectionRate(0.0)
-          .contentionRate(0.0);
+          .contentionRate(0.0)
+          .scenario(summarizeScenario(effective, settled));
     }
     return new SummaryMetrics()
         .avgTps(average(effective, MetricSample::getTps))
@@ -52,10 +58,12 @@ final class RunSummaryCalculator {
         .errorRate(average(effective, MetricSample::getErrorRate))
         .rejectionRate(average(effective, MetricSample::getRejectionRate))
         .contentionRate(average(effective, MetricSample::getContentionRate))
-        .scenario(summarizeScenario(effective));
+        .scenario(summarizeScenario(effective, settled));
   }
 
-  private static Map<String, Double> summarizeScenario(List<MetricSample> samples) {
+  /** 1초 지표의 마지막 값(peakIds 는 최댓값)을 쓰고, 끝난 뒤에 읽은 값이 있으면 그것으로 바꾼다(peakIds 는 큰 쪽). */
+  private static Map<String, Double> summarizeScenario(
+      List<MetricSample> samples, SettledMetrics settled) {
     Map<String, Double> summary = new LinkedHashMap<>();
     for (MetricSample sample : samples) {
       if (sample.getScenario() == null) {
@@ -63,11 +71,21 @@ final class RunSummaryCalculator {
       }
       for (Map.Entry<String, Double> entry : sample.getScenario().entrySet()) {
         if (entry.getValue() != null) {
-          summary.put(entry.getKey(), entry.getValue());
+          put(summary, settled, entry.getKey(), entry.getValue());
         }
       }
     }
+    settled.values().forEach((id, value) -> put(summary, settled, id, value));
     return summary;
+  }
+
+  private static void put(
+      Map<String, Double> summary, SettledMetrics settled, String id, double value) {
+    if (settled.peakIds().contains(id)) {
+      summary.merge(id, value, Math::max);
+    } else {
+      summary.put(id, value);
+    }
   }
 
   /** 값이 없는(null) 초는 빼고 평균한다. */

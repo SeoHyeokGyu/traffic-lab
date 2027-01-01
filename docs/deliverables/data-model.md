@@ -131,7 +131,7 @@ erDiagram
 
 | 지표 | 출처 | 상태 |
 | --- | --- | --- |
-| 점유 만료로 풀린 좌석 수(`ticketing_hold_expired_total`), 중복 판매 수(`ticketing_double_sold`), 락 대기 시간(`ticketing_lock_wait_seconds`, 비관적 락에서 락을 얻은 요청만) | 대상 서비스가 `/actuator/prometheus`로 내보냄 (`run_id` 레이블) | 내보내기만 구현. `experiment-service`가 이 이름(`prometheusName`)이 아니라 지표 `id`로 조회해 실험 결과에는 아직 들어가지 않는다 |
+| 점유 만료로 풀린 좌석 수(`ticketing_hold_expired_total`), 중복 판매 수(`ticketing_double_sold`), 락 대기 시간(`ticketing_lock_wait_seconds`, 비관적 락에서 락을 얻은 요청만) | 대상 서비스가 `/actuator/prometheus`로 내보냄 (`run_id` 레이블) | 구현. `experiment-service`가 부하 중 5초마다, 그리고 요약 전에 한 번 Prometheus에서 읽어 1초 지표와 요약에 넣는다. 시계열이 없으면 비우고, 조회에 실패하면 마지막으로 읽은 값을 쓴다(1초 지표는 30초까지) |
 | 대기열 길이(`ticketing_queue_length`), 입장 인원(`ticketing_admitted_total`), 재시도 횟수(`ticketing_optimistic_retry_total`) | 위와 같음 | 미구현 |
 | 좌석 점유 성공률, 결제 지연 | 부하 집계 | 구현 |
 | 대기 시간, 순번 확인 요청 수, 포기율 | 부하 집계 | 미구현 |

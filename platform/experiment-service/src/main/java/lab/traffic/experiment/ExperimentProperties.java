@@ -18,6 +18,9 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param verifyTimeout 정합성 검증 제한 시간
  * @param resetTimeout 종료 뒤 데이터 정리(reset) 대기 제한 시간
  * @param abandonedCleanupTimeout 다시 뜬 뒤 끝나지 않은 실험을 정리할 때 대상 서비스가 Eureka 에 보이기를 기다리는 시간
+ * @param prometheusUrl 대상 서비스 지표를 읽는 Prometheus 주소. 비우면 읽지 않는다
+ * @param serverMetricsInterval 부하 중에 서버 지표를 다시 읽는 간격
+ * @param settledMetricsTimeout 요약 전에 마지막 서버 지표를 읽는 전체 제한 시간. 종료 상태가 이만큼 늦을 수 있다
  */
 @ConfigurationProperties("experiment")
 public record ExperimentProperties(
@@ -32,7 +35,9 @@ public record ExperimentProperties(
     @DefaultValue("1m") Duration verifyTimeout,
     @DefaultValue("1m") Duration resetTimeout,
     @DefaultValue("2m") Duration abandonedCleanupTimeout,
-    @DefaultValue("http://prometheus:9090") String prometheusUrl) {
+    @DefaultValue("http://prometheus:9090") String prometheusUrl,
+    @DefaultValue("5s") Duration serverMetricsInterval,
+    @DefaultValue("3s") Duration settledMetricsTimeout) {
 
   public ExperimentProperties {
     loadRunnerUrl = stripTrailingSlash(loadRunnerUrl);
