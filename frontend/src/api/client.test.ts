@@ -24,6 +24,37 @@ const request: CreateRunsRequest = {
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe('apiClient.listRuns', () => {
+  async function requestedUrl(call: () => Promise<unknown>): Promise<string> {
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      urls.push(url);
+      return Response.json({ items: [], page: 0, size: 20, total: 0 });
+    });
+    await call();
+    return urls.join();
+  }
+
+  it('sends only the page without a filter', async () => {
+    expect(await requestedUrl(() => apiClient.listRuns())).toBe('/api/runs?page=0');
+  });
+
+  it('sends the given filters and encodes them', async () => {
+    const url = await requestedUrl(() =>
+      apiClient.listRuns(2, {
+        scenario: 'a&b',
+        status: 'FAILED',
+        strategy: undefined,
+        from: '2026-12-19T15:00:00.000Z',
+      }),
+    );
+
+    expect(url).toBe(
+      '/api/runs?page=2&scenario=a%26b&status=FAILED&from=2026-12-19T15%3A00%3A00.000Z',
+    );
+  });
+});
+
 describe('apiClient.createRuns', () => {
   it('keeps detail and field errors of a 400 problem response', async () => {
     const errors = [{ field: 'load.holdSeconds', message: '180 이하여야 합니다: 181' }];

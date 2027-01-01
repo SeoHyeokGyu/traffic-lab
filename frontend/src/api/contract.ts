@@ -19,6 +19,11 @@ export type RunState = Schemas['RunState'];
 export type EndReason = Schemas['EndReason'];
 export type RunSummary = Schemas['RunSummary'];
 export type RunPage = Schemas['RunPage'];
+/** `GET /api/runs` 의 조건. 페이지 번호는 뺀다. */
+export type RunListFilter = Omit<
+  NonNullable<operations['listRuns']['parameters']['query']>,
+  'page'
+>;
 export type RunDetail = Schemas['RunDetail'];
 export type SummaryMetrics = Schemas['SummaryMetrics'];
 export type Phase = Schemas['Phase'];

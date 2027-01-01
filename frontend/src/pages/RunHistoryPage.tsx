@@ -9,19 +9,37 @@ import {
   GitCompareArrows,
   RotateCcw,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { apiClient, type RecordingMeta } from '../api/client';
-import type { RunState, RunSummary, ScenarioSummary } from '../api/contract';
+import type { RunPage, RunState, RunSummary, ScenarioSummary } from '../api/contract';
 import { RunStateBadge } from '../components/RunStateBadge';
 import {
+  addSeenStrategies,
   groupRunsByBatch,
-  matchesPeriod,
+  type HistoryChoice,
+  type HistoryQuery,
+  hasMixedScenarios,
+  lastPageOf,
+  MAX_COMPARE_RUNS,
   type PeriodFilter,
+  pageToReadInstead,
   type RecordingFilter,
+  type StrategiesByScenario,
+  strategyOptions,
+  toggleSelected,
+  toRunFilter,
+  withChoice,
 } from '../lib/runHistoryHelpers';
 
 type SortKey = 'latest' | 'successTps' | 'latencyP99' | 'errorRate';
+
+const NO_CHOICE: HistoryChoice = {
+  scenario: 'ALL',
+  strategy: 'ALL',
+  state: 'ALL',
+  period: 'ALL',
+};
 
 const RUN_STATES: Array<{ value: RunState; label: string }> = [
   { value: 'QUEUED', label: '대기 중' },
@@ -75,69 +93,107 @@ function formatTime(iso: string): string {
 
 export function RunHistoryPage() {
   const navigate = useNavigate();
-  const [runs, setRuns] = useState<RunSummary[]>([]);
-  const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
+  const [runPage, setRunPage] = useState<RunPage | null>(null);
+  const [fetching, setFetching] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [reloadCount, setReloadCount] = useState(0);
+  const [scenarios, setScenarios] = useState<ScenarioSummary[] | null>(null);
+  const [scenariosFailed, setScenariosFailed] = useState(false);
   const [recordings, setRecordings] = useState<Record<string, RecordingMeta>>({});
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(20);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [seenStrategies, setSeenStrategies] = useState<StrategiesByScenario>({});
+  const [manifestStrategies, setManifestStrategies] = useState<StrategiesByScenario>({});
+  const requestedManifests = useRef(new Set<string>());
 
-  const [scenarioFilter, setScenarioFilter] = useState<string>('ALL');
-  const [strategyFilter, setStrategyFilter] = useState<string>('ALL');
-  const [stateFilter, setStateFilter] = useState<string>('ALL');
-  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('ALL');
+  const [query, setQuery] = useState<HistoryQuery>({ choice: NO_CHOICE, page: 0 });
+  const { choice, page } = query;
   const [requestedByFilter, setRequestedByFilter] = useState<string>('ALL');
   const [recordingFilter, setRecordingFilter] = useState<RecordingFilter>('ALL');
   const [sortBy, setSortBy] = useState<SortKey>('latest');
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedRuns, setSelectedRuns] = useState<RunSummary[]>([]);
   const [expandedBatches, setExpandedBatches] = useState<Set<string>>(() => new Set());
 
+  function loadScenarios() {
+    setScenariosFailed(false);
+    apiClient
+      .listScenarios()
+      .then(setScenarios)
+      .catch(() => setScenariosFailed(true));
+  }
+
+  // 시나리오 목록은 과부하 중에 수십 초 걸릴 수 있어 이력과 따로 한 번만 받는다. 실패하면 사용자가 다시 부른다.
+  useEffect(loadScenarios, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reloadCount 는 '다시 시도'로 같은 조건을 다시 읽게 한다.
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      setLoading(true);
-      const [runPage, scenarioList, recordingMap] = await Promise.all([
-        apiClient.listRuns(page),
-        apiClient.listScenarios(),
-        apiClient.getRecordingMap(),
-      ]);
-      if (cancelled) return;
-      setRuns(runPage.items);
-      setPageSize(runPage.size || 20);
-      setTotal(runPage.total);
-      setScenarios(scenarioList);
-      setRecordings(recordingMap);
-      setLoading(false);
+      setFetching(true);
+      try {
+        const [next, recordingMap] = await Promise.all([
+          apiClient.listRuns(query.page, toRunFilter(query.choice)),
+          apiClient.getRecordingMap(),
+        ]);
+        if (cancelled) return;
+        const instead = pageToReadInstead(query.page, next);
+        if (instead !== undefined) {
+          setQuery({ ...query, page: instead });
+          return;
+        }
+        setRunPage(next);
+        setRecordings(recordingMap);
+        setSeenStrategies((seen) => addSeenStrategies(seen, next.items));
+        setFailed(false);
+      } catch {
+        if (cancelled) return;
+        setFailed(true);
+      }
+      setFetching(false);
     }
     void load();
     return () => {
       cancelled = true;
     };
-  }, [page]);
+  }, [query, reloadCount]);
+
+  // 고른 시나리오의 manifest 는 한 번만 받는다. 실패하면 다음에 그 시나리오를 고를 때 다시 받는다.
+  useEffect(() => {
+    const scenarioId = choice.scenario;
+    if (scenarioId === 'ALL' || requestedManifests.current.has(scenarioId)) return;
+    requestedManifests.current.add(scenarioId);
+    void apiClient.getScenario(scenarioId).then((detail) => {
+      if (!detail) {
+        requestedManifests.current.delete(scenarioId);
+        return;
+      }
+      const strategies = detail.manifest.axes.flatMap((axis) =>
+        axis.strategies.map((strategy) => strategy.id),
+      );
+      setManifestStrategies((known) => ({ ...known, [scenarioId]: strategies }));
+    });
+  }, [choice.scenario]);
+
+  const runs = useMemo(() => runPage?.items ?? [], [runPage]);
+  const total = runPage?.total ?? 0;
+  const pageSize = runPage?.size ?? 20;
 
   const scenarioNameMap = useMemo(
-    () => new Map(scenarios.map((s) => [s.scenarioId, s.name])),
+    () => new Map((scenarios ?? []).map((s) => [s.scenarioId, s.name])),
     [scenarios],
   );
 
-  const availableStrategies = useMemo(() => {
-    const scoped =
-      scenarioFilter === 'ALL' ? runs : runs.filter((run) => run.scenarioId === scenarioFilter);
-    return Array.from(new Set(scoped.map((run) => run.strategy.strategyId))).sort();
-  }, [runs, scenarioFilter]);
-
-  const availableRequesters = useMemo(
-    () => Array.from(new Set(runs.map((run) => run.requestedBy))).sort(),
-    [runs],
+  const availableStrategies = useMemo(
+    () => strategyOptions(seenStrategies, manifestStrategies, choice.scenario),
+    [seenStrategies, manifestStrategies, choice.scenario],
   );
+
+  const availableRequesters = useMemo(() => {
+    const requesters = new Set(runs.map((run) => run.requestedBy));
+    if (requestedByFilter !== 'ALL') requesters.add(requestedByFilter);
+    return Array.from(requesters).sort();
+  }, [runs, requestedByFilter]);
 
   const filteredRuns = useMemo(() => {
     const result = runs.filter((run) => {
-      if (scenarioFilter !== 'ALL' && run.scenarioId !== scenarioFilter) return false;
-      if (strategyFilter !== 'ALL' && run.strategy.strategyId !== strategyFilter) return false;
-      if (stateFilter !== 'ALL' && run.state !== stateFilter) return false;
-      if (!matchesPeriod(run.createdAt, periodFilter)) return false;
       if (requestedByFilter !== 'ALL' && run.requestedBy !== requestedByFilter) return false;
       if (recordingFilter !== 'ALL') {
         const isRecorded = Boolean(recordings[run.runId]?.recorded);
@@ -170,55 +226,24 @@ export function RunHistoryPage() {
           return 0;
       }
     });
-  }, [
-    runs,
-    scenarioFilter,
-    strategyFilter,
-    stateFilter,
-    periodFilter,
-    requestedByFilter,
-    recordingFilter,
-    recordings,
-    sortBy,
-  ]);
+  }, [runs, requestedByFilter, recordingFilter, recordings, sortBy]);
 
   const batchGroups = useMemo(() => groupRunsByBatch(filteredRuns), [filteredRuns]);
 
-  const selectedRuns = useMemo(() => {
-    const idSet = new Set(selectedIds);
-    return runs.filter((run) => idSet.has(run.runId));
-  }, [runs, selectedIds]);
+  const selectedIds = useMemo(() => selectedRuns.map((run) => run.runId), [selectedRuns]);
+  const isMixed = hasMixedScenarios(selectedRuns);
+  const canCompare = selectedRuns.length >= 2 && !isMixed;
 
-  const selectedScenarioIds = useMemo(
-    () => Array.from(new Set(selectedRuns.map((run) => run.scenarioId))),
-    [selectedRuns],
-  );
-
-  const hasMixedScenarios = selectedScenarioIds.length > 1;
-  const canCompare = selectedIds.length >= 2 && selectedIds.length <= 4 && !hasMixedScenarios;
-
-  function toggleSelect(runId: string) {
-    setSelectedIds((prev) => {
-      if (prev.includes(runId)) {
-        return prev.filter((id) => id !== runId);
-      }
-      if (prev.length >= 4) {
-        return prev;
-      }
-      return [...prev, runId];
-    });
+  function changeChoice(patch: Partial<HistoryChoice>) {
+    setQuery((prev) => withChoice(prev, patch));
   }
 
-  function handleScenarioFilterChange(nextScenario: string) {
-    setScenarioFilter(nextScenario);
-    setStrategyFilter('ALL');
+  function changePage(next: number) {
+    setQuery((prev) => ({ ...prev, page: next }));
   }
 
   function handleResetFilters() {
-    setScenarioFilter('ALL');
-    setStrategyFilter('ALL');
-    setStateFilter('ALL');
-    setPeriodFilter('ALL');
+    changeChoice(NO_CHOICE);
     setRequestedByFilter('ALL');
     setRecordingFilter('ALL');
     setSortBy('latest');
@@ -236,16 +261,17 @@ export function RunHistoryPage() {
     });
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-  const rangeStart = total === 0 ? 0 : page * pageSize + 1;
-  const rangeEnd = Math.min(total, page * pageSize + runs.length);
+  const totalPages = lastPageOf(total, pageSize) + 1;
+  const shownPage = runPage?.page ?? 0;
+  const rangeStart = total === 0 ? 0 : shownPage * pageSize + 1;
+  const rangeEnd = Math.min(total, shownPage * pageSize + runs.length);
 
   function handleCompare() {
     if (!canCompare) return;
     void navigate(`/compare?ids=${selectedIds.join(',')}`);
   }
 
-  if (loading) {
+  if (!runPage && !failed) {
     return (
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="h-24 animate-pulse rounded-2xl bg-slate-900" />
@@ -265,16 +291,17 @@ export function RunHistoryPage() {
           </span>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight text-white">실행 이력</h1>
           <p className="mt-1 text-sm text-slate-400">
-            전체 실험 결과를 필터링·정렬하고, 같은 시나리오의 실험 2~4개를 선택해 나란히 비교할 수
+            전체 실험 결과를 조건으로 거르고, 같은 시나리오의 실험 2~4개를 선택해 나란히 비교할 수
             있습니다.
           </p>
         </div>
 
-        <div className="text-right text-xs text-slate-400">
-          전체 <span className="font-mono text-sm font-semibold text-white">{total}</span>건 · 현재
-          페이지 표시{' '}
+        <div role="status" className="text-right text-xs text-slate-400">
+          조건에 맞는{' '}
+          <span className="font-mono text-sm font-semibold text-white">{failed ? '-' : total}</span>
+          건 · 현재 페이지 표시{' '}
           <span className="font-mono text-sm font-semibold text-indigo-300">
-            {filteredRuns.length}
+            {failed ? '-' : filteredRuns.length}
           </span>
           건
         </div>
@@ -283,30 +310,48 @@ export function RunHistoryPage() {
       {/* Filters & Sort */}
       <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="space-y-1 text-xs text-slate-400">
-            <span className="flex items-center gap-1 font-medium">
-              <Filter className="h-3.5 w-3.5" />
-              시나리오
-            </span>
-            <select
-              value={scenarioFilter}
-              onChange={(e) => handleScenarioFilterChange(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none"
-            >
-              <option value="ALL">전체 시나리오</option>
-              {scenarios.map((scenario) => (
-                <option key={scenario.scenarioId} value={scenario.scenarioId}>
-                  {scenario.name} ({scenario.scenarioId})
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="space-y-1">
+            <label className="block space-y-1 text-xs text-slate-400">
+              <span className="flex items-center gap-1 font-medium">
+                <Filter className="h-3.5 w-3.5" />
+                시나리오
+              </span>
+              <select
+                value={choice.scenario}
+                onChange={(e) => changeChoice({ scenario: e.target.value, strategy: 'ALL' })}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none"
+              >
+                <option value="ALL">전체 시나리오</option>
+                {scenarios?.map((scenario) => (
+                  <option key={scenario.scenarioId} value={scenario.scenarioId}>
+                    {scenario.name} ({scenario.scenarioId})
+                  </option>
+                ))}
+                {!scenarios && !scenariosFailed && <option disabled>불러오는 중</option>}
+              </select>
+            </label>
+            {scenariosFailed && (
+              <p
+                role="alert"
+                className="flex items-center justify-between gap-2 text-xs text-amber-300"
+              >
+                목록을 불러오지 못했습니다.
+                <button
+                  type="button"
+                  onClick={loadScenarios}
+                  className="shrink-0 underline hover:text-amber-200"
+                >
+                  다시 불러오기
+                </button>
+              </p>
+            )}
+          </div>
 
           <label className="space-y-1 text-xs text-slate-400">
             <span className="font-medium">전략</span>
             <select
-              value={strategyFilter}
-              onChange={(e) => setStrategyFilter(e.target.value)}
+              value={choice.strategy}
+              onChange={(e) => changeChoice({ strategy: e.target.value })}
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none"
             >
               <option value="ALL">전체 전략</option>
@@ -321,8 +366,8 @@ export function RunHistoryPage() {
           <label className="space-y-1 text-xs text-slate-400">
             <span className="font-medium">상태</span>
             <select
-              value={stateFilter}
-              onChange={(e) => setStateFilter(e.target.value)}
+              value={choice.state}
+              onChange={(e) => changeChoice({ state: e.target.value as HistoryChoice['state'] })}
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none"
             >
               <option value="ALL">전체 상태</option>
@@ -337,8 +382,8 @@ export function RunHistoryPage() {
           <label className="space-y-1 text-xs text-slate-400">
             <span className="font-medium">기간</span>
             <select
-              value={periodFilter}
-              onChange={(e) => setPeriodFilter(e.target.value as PeriodFilter)}
+              value={choice.period}
+              onChange={(e) => changeChoice({ period: e.target.value as PeriodFilter })}
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-200 focus:border-indigo-500 focus:outline-none"
             >
               {PERIOD_OPTIONS.map((opt) => (
@@ -350,7 +395,7 @@ export function RunHistoryPage() {
           </label>
 
           <label className="space-y-1 text-xs text-slate-400">
-            <span className="font-medium">실행자</span>
+            <span className="font-medium">실행자 (현재 페이지)</span>
             <select
               value={requestedByFilter}
               onChange={(e) => setRequestedByFilter(e.target.value)}
@@ -366,7 +411,7 @@ export function RunHistoryPage() {
           </label>
 
           <label className="space-y-1 text-xs text-slate-400">
-            <span className="font-medium">녹화 여부</span>
+            <span className="font-medium">녹화 여부 (현재 페이지)</span>
             <select
               value={recordingFilter}
               onChange={(e) => setRecordingFilter(e.target.value as RecordingFilter)}
@@ -383,7 +428,7 @@ export function RunHistoryPage() {
           <label className="space-y-1 text-xs text-slate-400">
             <span className="flex items-center gap-1 font-medium">
               <ArrowUpDown className="h-3.5 w-3.5" />
-              정렬
+              정렬 (현재 페이지)
             </span>
             <select
               value={sortBy}
@@ -416,12 +461,15 @@ export function RunHistoryPage() {
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm font-medium text-slate-200">
-              비교 선택 <span className="font-mono text-indigo-300">{selectedIds.length} / 4</span>
+              비교 선택{' '}
+              <span className="font-mono text-indigo-300">
+                {selectedIds.length} / {MAX_COMPARE_RUNS}
+              </span>
             </span>
             <span className="text-xs text-slate-400">
               {selectedIds.length < 2
                 ? '같은 시나리오의 실험을 2~4개 선택하세요.'
-                : selectedIds.length === 4
+                : selectedIds.length === MAX_COMPARE_RUNS
                   ? '최대 4개까지 선택되었습니다.'
                   : '비교 준비 완료'}
             </span>
@@ -431,7 +479,7 @@ export function RunHistoryPage() {
             {selectedIds.length > 0 && (
               <button
                 type="button"
-                onClick={() => setSelectedIds([])}
+                onClick={() => setSelectedRuns([])}
                 className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
               >
                 선택 해제
@@ -453,7 +501,7 @@ export function RunHistoryPage() {
           </div>
         </div>
 
-        {hasMixedScenarios && (
+        {isMixed && (
           <div
             role="alert"
             className="mt-3 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
@@ -461,18 +509,45 @@ export function RunHistoryPage() {
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
             <span>
               서로 다른 시나리오(
-              <span className="font-mono">{selectedScenarioIds.join(', ')}</span>)가 함께
-              선택되었습니다. 같은 시나리오의 실험만 비교할 수 있습니다.
+              <span className="font-mono">
+                {Array.from(new Set(selectedRuns.map((run) => run.scenarioId))).join(', ')}
+              </span>
+              )가 함께 선택되었습니다. 같은 시나리오의 실험만 비교할 수 있습니다.
             </span>
           </div>
         )}
       </section>
 
       {/* Runs Table */}
-      <section className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/60">
-        {filteredRuns.length === 0 ? (
+      <section
+        aria-busy={fetching}
+        className={`overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/60 transition-opacity ${
+          fetching ? 'opacity-50' : ''
+        }`}
+      >
+        {failed ? (
+          <div role="alert" className="space-y-3 p-10 text-center text-sm text-slate-300">
+            <p>
+              {fetching
+                ? '실행 이력을 다시 불러오는 중입니다.'
+                : '실행 이력을 불러오지 못했습니다.'}
+            </p>
+            <button
+              type="button"
+              aria-disabled={fetching}
+              onClick={() => {
+                if (!fetching) setReloadCount((count) => count + 1);
+              }}
+              className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:text-white aria-disabled:cursor-not-allowed"
+            >
+              다시 시도
+            </button>
+          </div>
+        ) : filteredRuns.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-400">
-            조건에 맞는 실행 이력이 없습니다.
+            {runs.length === 0
+              ? '조건에 맞는 실행 이력이 없습니다.'
+              : '이 페이지에는 고른 실행자 · 녹화 조건에 맞는 실험이 없습니다.'}
           </div>
         ) : (
           <table className="w-full min-w-[820px] border-collapse text-left text-sm">
@@ -501,7 +576,7 @@ export function RunHistoryPage() {
                 return rowsToRender.map((run, idx) => {
                   const isChildRow = group.isBatch && idx > 0;
                   const isSelected = selectedIds.includes(run.runId);
-                  const disableCheckbox = !isSelected && selectedIds.length >= 4;
+                  const disableCheckbox = !isSelected && selectedIds.length >= MAX_COMPARE_RUNS;
                   const isLive =
                     run.state === 'QUEUED' ||
                     run.state === 'PREPARING' ||
@@ -521,7 +596,7 @@ export function RunHistoryPage() {
                           type="checkbox"
                           checked={isSelected}
                           disabled={disableCheckbox}
-                          onChange={() => toggleSelect(run.runId)}
+                          onChange={() => setSelectedRuns((prev) => toggleSelected(prev, run))}
                           aria-label={`${run.scenarioId} ${run.strategy.strategyId} 선택`}
                           className="h-4 w-4 cursor-pointer rounded border-slate-600 bg-slate-900 text-indigo-500 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-40"
                         />
@@ -607,35 +682,37 @@ export function RunHistoryPage() {
       </section>
 
       {/* Pagination */}
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-3 text-xs text-slate-400">
-        <span>
-          총 <span className="font-mono text-slate-200">{total}</span>건 중{' '}
-          <span className="font-mono text-slate-200">
-            {rangeStart}~{rangeEnd}
+      {!failed && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-3 text-xs text-slate-400">
+          <span>
+            총 <span className="font-mono text-slate-200">{total}</span>건 중{' '}
+            <span className="font-mono text-slate-200">
+              {rangeStart}~{rangeEnd}
+            </span>
+            표시 (페이지 {shownPage + 1} / {totalPages})
           </span>
-          표시 (페이지 {page + 1} / {totalPages})
-        </span>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={page <= 0}
-            onClick={() => setPage((p) => Math.max(0, p - 1))}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 py-1.5 font-medium text-slate-200 transition hover:border-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <ChevronLeft className="h-3.5 w-3.5" />
-            이전
-          </button>
-          <button
-            type="button"
-            disabled={page + 1 >= totalPages}
-            onClick={() => setPage((p) => p + 1)}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 py-1.5 font-medium text-slate-200 transition hover:border-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            다음
-            <ChevronRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </section>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={fetching || page <= 0}
+              onClick={() => changePage(page - 1)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 py-1.5 font-medium text-slate-200 transition hover:border-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              이전
+            </button>
+            <button
+              type="button"
+              disabled={fetching || page + 1 >= totalPages}
+              onClick={() => changePage(page + 1)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-3 py-1.5 font-medium text-slate-200 transition hover:border-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              다음
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
