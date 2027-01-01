@@ -19,6 +19,7 @@ import lab.traffic.contract.model.TaskState;
 import lab.traffic.contract.model.TaskStatus;
 import lab.traffic.contract.model.VerifyStatus;
 import lab.traffic.experiment.ScenarioClient.Task;
+import lab.traffic.experiment.ServerMetrics.SettledMetrics;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
@@ -42,6 +43,7 @@ final class RunExecutor {
   private final ScenarioRegistryService scenarioRegistry;
   private final ScenarioClient scenarioClient;
   private final LoadRunnerClient loadRunner;
+  private final PrometheusMetricsClient prometheus;
   private final ExperimentProperties properties;
 
   RunExecutor(
@@ -49,11 +51,13 @@ final class RunExecutor {
       ScenarioRegistryService scenarioRegistry,
       ScenarioClient scenarioClient,
       LoadRunnerClient loadRunner,
+      PrometheusMetricsClient prometheus,
       ExperimentProperties properties) {
     this.tracker = tracker;
     this.scenarioRegistry = scenarioRegistry;
     this.scenarioClient = scenarioClient;
     this.loadRunner = loadRunner;
+    this.prometheus = prometheus;
     this.properties = properties;
   }
 
@@ -197,6 +201,7 @@ final class RunExecutor {
     private final FaultCondition fault;
     private boolean loadStarted;
     private long loadStartNanos;
+    private long loadEndNanos;
     private boolean faultApplied;
     private boolean faultCleared;
     private boolean verifying;
@@ -239,7 +244,7 @@ final class RunExecutor {
         // 끝에서 되살린다.
         interrupted |= Thread.interrupted();
         try {
-          cleanUp();
+          cleanUp(interrupted);
         } finally {
           interrupted |= Thread.interrupted();
           // 종료 중의 FAILED 는 인터럽트가 만든 것일 수 있다(장애 적용 실패 등으로 보인다). 저장하면 다음 기동이 reset 을 보내지 않아 대상이 이후
@@ -286,6 +291,25 @@ final class RunExecutor {
     private void runLoad() throws InterruptedException {
       tracker.advance(run, RunState.RUNNING);
       checkpoint();
+      ignoreFailure("reading server metrics", runId, this::startServerMetrics);
+      try {
+        runLoadUntilEnd();
+      } finally {
+        loadEndNanos = System.nanoTime();
+        if (run.serverMetrics() != null) {
+          run.serverMetrics().stop();
+        }
+      }
+    }
+
+    private void startServerMetrics() {
+      ServerMetrics metrics =
+          new ServerMetrics(prometheus, detail, run.scenario(), properties, System::nanoTime);
+      run.serverMetrics(metrics);
+      metrics.start();
+    }
+
+    private void runLoadUntilEnd() throws InterruptedException {
       // 응답을 못 받아도(읽기 제한 시간 초과) load-runner 는 부하를 시작했을 수 있다. 정리가 stop 을 꼭 보내도록 먼저 표시한다(stop
       // 은 몇 번 보내도 안전하다).
       loadStarted = true;
@@ -497,17 +521,38 @@ final class RunExecutor {
       ignoreFailure("load-runner stop", runId, () -> loadRunner.stop(runId));
     }
 
-    /** 부하 중지, 장애 해제, 그때까지의 지표 요약(§4.2 종료 상태). 한 단계가 실패해도 나머지는 한다. */
-    private void cleanUp() {
+    /**
+     * 부하 중지, 장애 해제, 그때까지의 지표 요약(§4.2 종료 상태). 한 단계가 실패해도 나머지는 한다.
+     *
+     * @param shuttingDown 서비스 종료 중이면 마지막 서버 지표를 기다리지 않는다
+     */
+    private void cleanUp(boolean shuttingDown) {
       if (loadStarted && !run.loadFinished()) {
         stopLoad();
       }
       clearFault();
       try {
-        detail.setSummary(RunSummaryCalculator.summarize(run.samples()));
+        detail.setSummary(
+            RunSummaryCalculator.summarize(run.samples(), settledMetrics(shuttingDown)));
       } catch (RuntimeException e) {
         log.warn("run {}: summarizing metrics failed", runId, e);
       }
+    }
+
+    /** 대상이 reset 에서 실험의 시계열을 지울 수 있어 reset 전에 읽는다. */
+    private SettledMetrics settledMetrics(boolean shuttingDown) {
+      ServerMetrics metrics = run.serverMetrics();
+      if (metrics == null) {
+        return SettledMetrics.NONE;
+      }
+      return shuttingDown ? metrics.unsettled() : metrics.settle(loadSeconds());
+    }
+
+    /** 실제로 부하를 준 시간. 부하가 끝난 것을 늦게 알았으면 load-runner 가 알린 때까지만 센다. */
+    private double loadSeconds() {
+      Long finished = run.loadFinishedNanos();
+      long end = finished == null ? loadEndNanos : Math.min(finished, loadEndNanos);
+      return (end - loadStartNanos) / 1e9;
     }
 
     private static CodeEnum failureCode(RunState state) {

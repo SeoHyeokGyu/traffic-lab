@@ -3,6 +3,7 @@ package lab.traffic.experiment;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import lab.traffic.contract.model.MetricSample;
 import lab.traffic.contract.model.RunDetail;
 import lab.traffic.contract.model.ScenarioDetail;
@@ -16,7 +17,8 @@ final class StoredRun {
   private final List<MetricSample> samples = new ArrayList<>();
   private final AtomicBoolean cancelRequested = new AtomicBoolean();
   private final AtomicBoolean abortRequested = new AtomicBoolean();
-  private final AtomicBoolean loadFinished = new AtomicBoolean();
+  private final AtomicReference<Long> loadFinishedNanos = new AtomicReference<>();
+  private volatile ServerMetrics serverMetrics;
   private volatile Integer faultAppliedAtSecond;
   private volatile Integer faultClearedAtSecond;
 
@@ -69,11 +71,25 @@ final class StoredRun {
   }
 
   void markLoadFinished() {
-    loadFinished.set(true);
+    loadFinishedNanos.compareAndSet(null, System.nanoTime());
   }
 
   boolean loadFinished() {
-    return loadFinished.get();
+    return loadFinishedNanos.get() != null;
+  }
+
+  /** load-runner 가 부하를 끝냈다고 알린 {@link System#nanoTime()}. 알리지 않았으면 null. */
+  Long loadFinishedNanos() {
+    return loadFinishedNanos.get();
+  }
+
+  void serverMetrics(ServerMetrics metrics) {
+    serverMetrics = metrics;
+  }
+
+  /** 부하를 시작하기 전이거나 준비에 실패했으면 null. */
+  ServerMetrics serverMetrics() {
+    return serverMetrics;
   }
 
   void faultApplied(int second) {

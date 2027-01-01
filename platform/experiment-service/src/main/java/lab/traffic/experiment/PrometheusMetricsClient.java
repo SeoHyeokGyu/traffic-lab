@@ -1,20 +1,10 @@
 package lab.traffic.experiment;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import lab.traffic.contract.model.MetricDefinition;
-import lab.traffic.contract.model.MetricSample;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.client.RestClient;
 
-/**
- * Prometheus instant query API 로 대상 서비스 CPU · DB 커넥션 풀 · 시나리오 지표를 조회해 {@link MetricSample} 을 보강한다.
- *
- * <p>best-effort 로 동작하며 Prometheus 주소가 비어 있거나 일시적으로 응답하지 않아도 실험 진행에는 영향을 주지 않는다.
- */
-@Slf4j
+/** Prometheus instant query API 로 값 하나를 읽는다. */
 final class PrometheusMetricsClient {
 
   private final RestClient http;
@@ -25,85 +15,40 @@ final class PrometheusMetricsClient {
     this.prometheusUrl = prometheusUrl == null ? "" : prometheusUrl;
   }
 
-  void enrich(StoredRun stored, MetricSample sample) {
-    if (prometheusUrl.isBlank() || stored.scenario() == null) {
-      return;
-    }
-    String scenarioId = stored.detail().getScenarioId();
-    String eurekaApp = scenarioId.toUpperCase(Locale.ROOT) + "-SERVICE";
-    String runId = stored.detail().getRunId().toString();
-
-    if (sample.getTargetCpu() == null) {
-      Double cpu = queryScalar("process_cpu_usage{eureka_app=\"" + eurekaApp + "\"}");
-      if (cpu != null) {
-        sample.setTargetCpu(cpu);
-      }
-    }
-
-    if (sample.getDbActiveConnections() == null) {
-      Double activeConns =
-          queryScalar("hikaricp_connections_active{eureka_app=\"" + eurekaApp + "\"}");
-      if (activeConns != null) {
-        sample.setDbActiveConnections(activeConns.intValue());
-      }
-    }
-
-    List<MetricDefinition> definitions = stored.scenario().getManifest().getMetrics();
-    if (definitions == null || definitions.isEmpty()) {
-      return;
-    }
-
-    Map<String, Double> scenarioMap =
-        sample.getScenario() == null ? new HashMap<>() : new HashMap<>(sample.getScenario());
-    for (MetricDefinition def : definitions) {
-      String id = def.getId();
-      if (scenarioMap.get(id) != null) {
-        continue;
-      }
-      Double value = queryScalar(id + "{run_id=\"" + runId + "\"}");
-      if (value == null) {
-        value =
-            queryScalar(
-                id + "_sum{run_id=\"" + runId + "\"} / " + id + "_count{run_id=\"" + runId + "\"}");
-      }
-      if (value != null && Double.isFinite(value)) {
-        scenarioMap.put(id, value);
-      }
-    }
-    sample.setScenario(scenarioMap);
+  /** 주소가 비어 있으면 지표를 읽지 않는다. */
+  boolean enabled() {
+    return !prometheusUrl.isBlank();
   }
 
-  private Double queryScalar(String promql) {
-    try {
-      Map<?, ?> body =
-          http.get()
-              .uri(prometheusUrl + "/api/v1/query?query={q}", promql)
-              .retrieve()
-              .body(Map.class);
-      if (body == null || !"success".equals(body.get("status"))) {
-        return null;
-      }
-      Object dataObj = body.get("data");
-      if (!(dataObj instanceof Map<?, ?> data)) {
-        return null;
-      }
-      Object resultObj = data.get("result");
-      if (!(resultObj instanceof List<?> results) || results.isEmpty()) {
-        return null;
-      }
-      Object first = results.getFirst();
-      if (!(first instanceof Map<?, ?> entry)) {
-        return null;
-      }
-      Object valueObj = entry.get("value");
-      if (!(valueObj instanceof List<?> pair) || pair.size() < 2) {
-        return null;
-      }
-      double parsed = Double.parseDouble(String.valueOf(pair.get(1)));
-      return Double.isFinite(parsed) ? parsed : null;
-    } catch (Exception e) {
-      log.debug("prometheus query failed for {}: {}", promql, e.getMessage());
+  /**
+   * 첫 결과의 값. 시계열이 없거나 값이 유한하지 않으면(관측이 없는 백분위는 NaN 이다) null.
+   *
+   * @throws RuntimeException 응답을 받지 못했거나 성공 응답이 아니다. 값이 없는 것과 구분한다
+   */
+  Double query(String promql) {
+    Map<?, ?> body =
+        http.get()
+            .uri(prometheusUrl + "/api/v1/query?query={q}", promql)
+            .retrieve()
+            .body(Map.class);
+    if (body == null
+        || !"success".equals(body.get("status"))
+        || !(body.get("data") instanceof Map<?, ?> data)
+        || !(data.get("result") instanceof List<?> results)) {
+      throw new IllegalStateException("unexpected prometheus response: " + body);
+    }
+    if (results.isEmpty()
+        || !(results.getFirst() instanceof Map<?, ?> series)
+        || !(series.get("value") instanceof List<?> timeAndValue)
+        || timeAndValue.size() < 2) {
       return null;
     }
+    double value = parse(String.valueOf(timeAndValue.get(1)));
+    return Double.isFinite(value) ? value : null;
+  }
+
+  /** Prometheus 는 무한대를 "+Inf" 로 적는다. */
+  private static double parse(String value) {
+    return value.endsWith("Inf") ? Double.POSITIVE_INFINITY : Double.parseDouble(value);
   }
 }

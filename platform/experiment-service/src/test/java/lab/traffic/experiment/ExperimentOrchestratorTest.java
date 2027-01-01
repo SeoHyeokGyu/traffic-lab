@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import lab.traffic.contract.model.CreateRunsRequest;
 import lab.traffic.contract.model.EndReason;
 import lab.traffic.contract.model.FaultCondition;
@@ -32,6 +33,8 @@ import lab.traffic.contract.model.RunStateEvent;
 import lab.traffic.contract.model.StrategySelection;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.cloud.client.DefaultServiceInstance;
 import org.springframework.cloud.client.ServiceInstance;
@@ -788,20 +791,191 @@ class ExperimentOrchestratorTest {
     assertThat(orchestrator.getRun(runId)).isEmpty();
   }
 
+  @Test
+  void summaryTakesServerMetricsSettledAfterPostprocess() throws Exception {
+    // 5.2 의 배정 지표는 부하가 끝난 뒤 후처리에서 정해진다.
+    server =
+        new FakeScenarioServer(FakeScenarioServer.SUBSCRIPTION_MANIFEST).endConditionMet(false);
+    try (FakePrometheus prometheus = new FakePrometheus()) {
+      prometheus.answer(query -> {
+        boolean processed = server.received("POST postprocess");
+        if (query.contains("subscription_allocation_progress")) {
+          return processed ? "1" : "0";
+        }
+        return processed && query.contains("subscription_allocation_duration_millis")
+            ? "1234"
+            : FakePrometheus.EMPTY;
+      });
+      ExperimentOrchestrator orchestrator =
+          newOrchestrator(fastProperties().withPrometheus(prometheus));
+      UUID runId = createRun(orchestrator, subscriptionRequest(Map.of()));
+      awaitRequest("POST start");
+      orchestrator.acceptLoadRunnerMetrics(runId, sample(runId, 1, 10, 5.0, 5.0, 5.0));
+      orchestrator.markLoadRunnerComplete(runId);
+
+      RunDetail detail = awaitTerminal(orchestrator, runId);
+
+      assertThat(detail.getState()).isEqualTo(RunState.COMPLETED);
+      assertThat(detail.getSummary().getScenario())
+          .containsEntry("allocationProgress", 1.0)
+          .containsEntry("allocationDuration", 1234.0);
+    }
+  }
+
+  @Test
+  void settledServerMetricsAreReadBeforeReset() throws Exception {
+    // 5.1 은 reset 에서 실험의 시계열을 지운다.
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    try (FakePrometheus prometheus = new FakePrometheus()) {
+      prometheus.answer(query ->
+          query.contains("ticketing_double_sold") && !server.received("POST reset")
+              ? "3"
+              : FakePrometheus.EMPTY);
+      ExperimentOrchestrator orchestrator =
+          newOrchestrator(fastProperties().withPrometheus(prometheus));
+
+      UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+
+      // load-runner 가 1초 지표를 하나도 보내지 않아도 읽은 값은 남는다.
+      assertThat(awaitTerminal(orchestrator, runId).getSummary().getScenario())
+          .containsEntry("doubleSold", 3.0);
+    }
+  }
+
+  @Test
+  void slowPrometheusDelaysNeitherCallbacksNorTheRun() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).endConditionMet(false);
+    try (FakePrometheus prometheus = new FakePrometheus().delay(5_000)) {
+      ExperimentOrchestrator orchestrator =
+          newOrchestrator(
+              fastProperties()
+                  .withPrometheus(prometheus)
+                  .withSettledTimeout(Duration.ofMillis(300)));
+      UUID runId = createRun(orchestrator, ticketingRequest(List.of(), 0, 5));
+      awaitRequest("POST start");
+
+      long startedAt = System.nanoTime();
+      orchestrator.acceptLoadRunnerMetrics(runId, sample(runId, 1, 10, 5.0, 5.0, 5.0));
+      assertThat(Duration.ofNanos(System.nanoTime() - startedAt))
+          .isLessThan(Duration.ofMillis(300));
+
+      orchestrator.markLoadRunnerComplete(runId);
+      assertThat(awaitTerminal(orchestrator, runId).getState()).isEqualTo(RunState.COMPLETED);
+      awaitRequest("POST reset");
+      assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).isLessThan(Duration.ofSeconds(4));
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"COMPLETED", "CANCELLED", "ABORTED", "FAILED"})
+  void stopsReadingServerMetricsHoweverTheRunEnds(String end) throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).endConditionMet(false);
+    try (FakePrometheus prometheus = new FakePrometheus()) {
+      ExperimentOrchestrator orchestrator =
+          newOrchestrator(fastProperties().withPrometheus(prometheus));
+      UUID runId = createRun(orchestrator, ticketingRequest(List.of(), 0, 1));
+      awaitRequest("POST start");
+      awaitQueries(prometheus);
+      switch (end) {
+        case "COMPLETED" -> orchestrator.markLoadRunnerComplete(runId);
+        case "CANCELLED" -> orchestrator.cancelRun(runId);
+        case "ABORTED" -> orchestrator.engageKillSwitch();
+        default -> {
+          // 부하 시간과 유예를 넘겨 실패한다.
+        }
+      }
+
+      assertThat(awaitTerminal(orchestrator, runId).getState()).isEqualTo(RunState.valueOf(end));
+      assertNoMoreQueries(prometheus);
+    }
+  }
+
+  @Test
+  void shutdownStopsReadingServerMetricsWithoutASettledQuery() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).endConditionMet(false);
+    try (FakePrometheus prometheus = new FakePrometheus().answer(query -> "1")) {
+      ExperimentOrchestrator orchestrator =
+          newOrchestrator(fastProperties().withPrometheus(prometheus));
+      createRun(orchestrator, ticketingRequest(List.of(), 0, 60));
+      awaitExpiredTotalRead(prometheus);
+
+      orchestrator.stop();
+
+      assertNoMoreQueries(prometheus);
+      // 부하 중에 카운터가 있는지 한 번 본 것뿐이다. 종료 조회를 했으면 둘이다.
+      assertThat(prometheus.queries().stream().filter(EXPIRED_TOTAL)).hasSize(1);
+    }
+  }
+
+  @Test
+  void ratesAreDividedByTheTimeLoadActuallyRan() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).endConditionMet(false);
+    // 상태 조회에 묶여 부하가 끝난 것을 늦게 알아도 load-runner 가 알린 때까지만 센다.
+    server.delay("/status", 700);
+    try (FakePrometheus prometheus = new FakePrometheus().answer(query -> "90")) {
+      ExperimentOrchestrator orchestrator =
+          newOrchestrator(fastProperties().withPrometheus(prometheus));
+      long before = System.nanoTime();
+      UUID runId = createRun(orchestrator, ticketingRequest(List.of(), 0, 60));
+      awaitExpiredTotalRead(prometheus);
+      orchestrator.markLoadRunnerComplete(runId);
+      double atMost = (System.nanoTime() - before) / 1e9;
+
+      assertThat(awaitTerminal(orchestrator, runId).getSummary().getScenario().get("expiredHolds"))
+          .isGreaterThanOrEqualTo(90 / atMost);
+    }
+  }
+
   // --- helpers ---
+
+  private static final Predicate<String> EXPIRED_TOTAL =
+      query -> query.startsWith("sum(ticketing_hold_expired_total");
+
+  /** 카운터를 본 뒤 그다음 조회까지 왔으면 앞의 답은 반영됐다. */
+  private static void awaitExpiredTotalRead(FakePrometheus prometheus) throws InterruptedException {
+    long deadline = System.nanoTime() + WAIT.toNanos();
+    while (prometheus.queries().stream().dropWhile(EXPIRED_TOTAL.negate()).count() < 2) {
+      assertThat(System.nanoTime()).as("expired total not read").isLessThan(deadline);
+      Thread.sleep(5);
+    }
+  }
+
+  private static void awaitQueries(FakePrometheus prometheus) throws InterruptedException {
+    long deadline = System.nanoTime() + WAIT.toNanos();
+    while (prometheus.queries().isEmpty() && System.nanoTime() < deadline) {
+      Thread.sleep(5);
+    }
+    assertThat(prometheus.queries()).isNotEmpty();
+  }
+
+  /** 20ms 마다 읽으므로 조회 스레드가 남아 있으면 그사이 늘어난다. 이미 보낸 조회가 닿을 시간은 먼저 준다. */
+  private static void assertNoMoreQueries(FakePrometheus prometheus) throws InterruptedException {
+    Thread.sleep(50);
+    int before = prometheus.queries().size();
+    Thread.sleep(200);
+    assertThat(prometheus.queries()).hasSize(before);
+  }
 
   static TestProperties fastProperties() {
     return new TestProperties();
   }
 
   /** 테스트가 몇 초 안에 끝나도록 시간 설정을 줄인 값. */
-  record TestProperties(Duration verifyTimeout) {
+  record TestProperties(Duration verifyTimeout, String prometheusUrl, Duration settledTimeout) {
     TestProperties() {
-      this(Duration.ofMillis(400));
+      this(Duration.ofMillis(400), "", Duration.ofSeconds(2));
     }
 
     TestProperties withVerifyTimeout(Duration value) {
-      return new TestProperties(value);
+      return new TestProperties(value, prometheusUrl, settledTimeout);
+    }
+
+    TestProperties withPrometheus(FakePrometheus prometheus) {
+      return new TestProperties(verifyTimeout, prometheus.baseUrl(), settledTimeout);
+    }
+
+    TestProperties withSettledTimeout(Duration value) {
+      return new TestProperties(verifyTimeout, prometheusUrl, value);
     }
 
     ExperimentProperties build(String loadRunnerUrl) {
@@ -817,7 +991,9 @@ class ExperimentOrchestratorTest {
           verifyTimeout,
           Duration.ofSeconds(2),
           Duration.ofSeconds(3),
-          "");
+          prometheusUrl,
+          Duration.ofMillis(20),
+          settledTimeout);
     }
   }
 
