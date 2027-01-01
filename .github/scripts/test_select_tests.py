@@ -261,6 +261,7 @@ class FrontendTest(unittest.TestCase):
         for paths, expected in [
             (["frontend/src/main.tsx"], True),
             (["docs/a.md", "platform/scenario-contract/src/main/openapi/contract.yaml"], True),
+            (["platform/scenario-contract/src/main/openapi/examples/ticketing-manifest.json"], True),
             ([".github/workflows/ci.yml"], True),
             ([".github/scripts/select_tests.py"], True),
             (["platform/gateway/a", "infra/compose.yaml", "docs/frontend/a.md", CONTRACT], False),

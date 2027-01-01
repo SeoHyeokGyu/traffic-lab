@@ -27,7 +27,9 @@ from urllib.parse import quote
 
 FULL_TASKS = "build jacocoTestReport"
 UNTESTED_PATHS = ("docs/", "infra/", "frontend/", "README.md")
-FRONTEND_PATHS = ("frontend/", "platform/scenario-contract/src/main/openapi/contract.yaml", ".github/")
+OPENAPI_DIR = "platform/scenario-contract/src/main/openapi/"
+# 화면의 5.1 시작 값 테스트가 예시 manifest 를 읽는다.
+FRONTEND_PATHS = ("frontend/", OPENAPI_DIR + "contract.yaml", OPENAPI_DIR + "examples/ticketing-manifest.json", ".github/")
 MODULE_PATH = re.compile(r"(platform/[^/]+|scenarios/[^/]+/(?:load|services/[^/]+))/.")
 MODULE_NAME = re.compile(r"(?::[A-Za-z0-9_-]+)+")
 MODULE_CALL = re.compile(r"\bproject\(\s*(?:path\s*=\s*)?(?:\"(?P<name>[^\"]*)\")?|\bprojects\.[\w.]*")

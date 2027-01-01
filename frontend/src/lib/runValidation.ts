@@ -3,6 +3,7 @@ import type { components } from '../api/contract';
 export type FieldError = components['schemas']['FieldError'];
 export type LoadMode = components['schemas']['LoadMode'];
 export type LoadShape = components['schemas']['LoadShape'];
+type SettingDefinition = components['schemas']['SettingDefinition'];
 
 /** 공통 부하 설정 허용 범위 (기능 명세 §4.1, 기준 측정 전 보수적 상한 적용) */
 export const COMMON_LIMITS = {
@@ -79,7 +80,8 @@ export function validateCommonLoadSettings(input: CommonLoadValidationInput): Fi
 
   if (!isInRange(input.holdSeconds, COMMON_LIMITS.holdSeconds.min, COMMON_LIMITS.holdSeconds.max)) {
     errors.push({
-      field: 'holdSeconds',
+      // 5.1 의 점유 유지 시간도 id 가 holdSeconds 라서 서버처럼 구분한다.
+      field: 'load.holdSeconds',
       message: `지속 시간은 ${COMMON_LIMITS.holdSeconds.min}~${COMMON_LIMITS.holdSeconds.max}초 범위여야 합니다.`,
     });
   }
@@ -107,6 +109,42 @@ export function validateCommonLoadSettings(input: CommonLoadValidationInput): Fi
     });
   }
 
+  return errors;
+}
+
+/** 기본값이 없는 항목은 비워 둘 수 있다. 그때는 서비스가 정한 값으로 실행한다. */
+export function isOptionalSetting(item: SettingDefinition): boolean {
+  return item.defaultValue === undefined || item.defaultValue === null;
+}
+
+/** manifest 가 정한 시나리오 설정의 범위를 검증한다. */
+export function validateScenarioSettings(
+  items: readonly SettingDefinition[],
+  values: Readonly<Record<string, string | number>>,
+): FieldError[] {
+  const errors: FieldError[] = [];
+  for (const item of items) {
+    if (item.type !== 'INTEGER' && item.type !== 'NUMBER') continue;
+    if (values[item.id] === undefined && isOptionalSetting(item)) continue;
+
+    const value = Number(values[item.id]);
+    if (Number.isNaN(value)) {
+      errors.push({ field: item.id, message: `${item.name} 값을 입력해 주세요.` });
+      continue;
+    }
+    if (item.minimum != null && value < item.minimum) {
+      errors.push({
+        field: item.id,
+        message: `${item.name}은(는) ${item.minimum}${item.unit ?? ''} 이상이어야 합니다.`,
+      });
+    }
+    if (item.maximum != null && value > item.maximum) {
+      errors.push({
+        field: item.id,
+        message: `${item.name}은(는) ${item.maximum}${item.unit ?? ''} 이하여야 합니다.`,
+      });
+    }
+  }
   return errors;
 }
 

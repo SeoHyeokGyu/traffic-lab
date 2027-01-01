@@ -21,7 +21,7 @@ const MOCK_RUN_DETAILS_MAP: Record<string, RunDetail> = {
       settings: {
         seatCount: 500,
         seatDistribution: 'front-heavy',
-        holdTtlSeconds: 20,
+        holdSeconds: 20,
         lockTimeoutSeconds: 3,
       },
       load: {
@@ -98,7 +98,7 @@ const MOCK_RUN_DETAILS_MAP: Record<string, RunDetail> = {
       settings: {
         seatCount: 500,
         seatDistribution: 'front-heavy',
-        holdTtlSeconds: 20,
+        holdSeconds: 20,
         maxRetries: 3,
       },
       load: {
@@ -134,7 +134,7 @@ const MOCK_RUN_DETAILS_MAP: Record<string, RunDetail> = {
       settings: {
         seatCount: 500,
         seatDistribution: 'front-heavy',
-        holdTtlSeconds: 20,
+        holdSeconds: 20,
       },
       load: {
         mode: 'FIXED_USERS',

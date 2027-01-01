@@ -11,31 +11,31 @@ import type {
 import { type FaultCondition, FaultConditionsEditor } from '../components/FaultConditionsEditor';
 import { SubmitErrorBox } from '../components/SubmitErrorBox';
 import {
+  getLoadPresets,
+  getLoadStart,
   getScenarioSettingPresets,
-  LOAD_PRESETS,
   type LoadMode,
   type LoadPreset,
+  type LoadPresetValues,
+  manifestDefaults,
   matchesLoadPreset,
   matchesScenarioSettingPreset,
+  resetsLoadOnScenarioChange,
+  resolveLinkedSettings,
   type ScenarioSettingPreset,
+  type ScenarioSettingValues,
+  switchLoadMode,
 } from '../lib/runPresets';
-
-/** 공통 설정 허용 범위 (기능 명세 §4.1, 기준 측정 전 보수적 상한 적용) */
-const COMMON_LIMITS = {
-  requestsPerSecond: { min: 10, max: 2000 },
-  virtualUsers: { min: 10, max: 1000 },
-  rampSeconds: { min: 0, max: 60 },
-  holdSeconds: { min: 10, max: 180 },
-  thinkTimeMillis: { min: 0, max: 5000 },
-  repeat: { min: 1, max: 5 },
-} as const;
-
-type LoadShape = 'RAMP_HOLD' | 'DEADLINE_SURGE';
-
-interface ValidationError {
-  field: string;
-  message: string;
-}
+import {
+  COMMON_LIMITS,
+  calculateEstimatedTotalRequests,
+  calculateMaxBatchDurationSeconds,
+  type FieldError,
+  isOptionalSetting,
+  type LoadShape,
+  validateCommonLoadSettings,
+  validateScenarioSettings,
+} from '../lib/runValidation';
 
 interface RerunLocationState {
   rerunFrom?: {
@@ -61,23 +61,33 @@ export function NewRunPage() {
 
   const scenarioCacheRef = useRef<Map<string, ScenarioDetail>>(new Map());
   const hasLoadedDetailRef = useRef(false);
+  const appliedScenarioIdRef = useRef(scenarioId);
 
   // 전략 선택
   const [axisId, setAxisId] = useState('');
   const [strategyId, setStrategyId] = useState('');
 
   // 공통 부하 설정 (§4.1)
-  const [mode, setMode] = useState<LoadMode>('FIXED_RATE');
   const [shape, setShape] = useState<LoadShape>('RAMP_HOLD');
-  const [requestsPerSecond, setRequestsPerSecond] = useState(200);
-  const [virtualUsers, setVirtualUsers] = useState(300);
-  const [rampSeconds, setRampSeconds] = useState(10);
-  const [holdSeconds, setHoldSeconds] = useState(60);
-  const [thinkTimeMillis, setThinkTimeMillis] = useState(0);
-  const [repeat, setRepeat] = useState(1);
+  const [load, setLoad] = useState<LoadPresetValues>(
+    () => getLoadStart(scenarioId, 'FIXED_RATE').values,
+  );
+  const {
+    mode,
+    requestsPerSecond,
+    virtualUsers,
+    rampSeconds,
+    holdSeconds,
+    thinkTimeMillis,
+    repeat,
+  } = load;
+
+  function changeLoad(patch: Partial<LoadPresetValues>) {
+    setLoad((prev) => ({ ...prev, ...patch }));
+  }
 
   // 시나리오별 설정
-  const [scenarioSettings, setScenarioSettings] = useState<Record<string, string | number>>({});
+  const [scenarioSettings, setScenarioSettings] = useState<ScenarioSettingValues>({});
 
   // 장애 조건 주입 (선택)
   const [faults, setFaults] = useState<FaultCondition[]>([]);
@@ -88,17 +98,19 @@ export function NewRunPage() {
       if (rerunFrom) {
         setAxisId(rerunFrom.strategy.axisId);
         setStrategyId(rerunFrom.strategy.strategyId);
-        setMode(rerunFrom.settings.load.mode);
-        setShape(rerunFrom.settings.load.shape);
-        if (rerunFrom.settings.load.requestsPerSecond !== undefined) {
-          setRequestsPerSecond(rerunFrom.settings.load.requestsPerSecond);
-        }
-        setVirtualUsers(rerunFrom.settings.load.virtualUsers);
-        setRampSeconds(rerunFrom.settings.load.rampSeconds);
-        setHoldSeconds(rerunFrom.settings.load.holdSeconds);
-        setThinkTimeMillis(rerunFrom.settings.load.thinkTimeMillis);
+        const original = rerunFrom.settings.load;
+        setShape(original.shape);
+        const start = getLoadStart(current.manifest.scenarioId, original.mode).values;
+        setLoad({
+          ...start,
+          requestsPerSecond: original.requestsPerSecond ?? start.requestsPerSecond,
+          virtualUsers: original.virtualUsers,
+          rampSeconds: original.rampSeconds,
+          holdSeconds: original.holdSeconds,
+          thinkTimeMillis: original.thinkTimeMillis,
+        });
 
-        const restored: Record<string, string | number> = {};
+        const restored: ScenarioSettingValues = {};
         for (const [k, v] of Object.entries(rerunFrom.settings.settings ?? {})) {
           if (typeof v === 'number' || typeof v === 'string') {
             restored[k] = v;
@@ -113,15 +125,14 @@ export function NewRunPage() {
         }
         setShape(current.manifest.loadShapes[0] ?? 'RAMP_HOLD');
 
-        const defaults: Record<string, string | number> = {};
-        for (const item of current.manifest.settings) {
-          if (typeof item.defaultValue === 'number' || typeof item.defaultValue === 'string') {
-            defaults[item.id] = item.defaultValue;
-          }
+        const currentId = current.manifest.scenarioId;
+        if (resetsLoadOnScenarioChange(appliedScenarioIdRef.current, currentId)) {
+          setLoad(getLoadStart(currentId, 'FIXED_RATE').values);
         }
-        setScenarioSettings(defaults);
+        setScenarioSettings(manifestDefaults(current.manifest));
         setFaults([]);
       }
+      appliedScenarioIdRef.current = current.manifest.scenarioId;
       setSubmitError(null);
     },
     [rerunFrom],
@@ -213,21 +224,50 @@ export function NewRunPage() {
     [visibleScenarioSettings],
   );
 
-  function applyLoadPreset(preset: LoadPreset) {
-    const { values } = preset;
-    setMode(values.mode);
-    setRequestsPerSecond(values.requestsPerSecond);
-    setVirtualUsers(values.virtualUsers);
-    setRampSeconds(values.rampSeconds);
-    setHoldSeconds(values.holdSeconds);
-    setThinkTimeMillis(values.thinkTimeMillis);
-    setRepeat(values.repeat);
+  const settingDefaults = useMemo(
+    () => (detail ? manifestDefaults(detail.manifest) : {}),
+    [detail],
+  );
 
-    if (values.mode === 'FIXED_USERS') {
+  const loadPresets = useMemo(() => getLoadPresets(detail?.manifest.scenarioId ?? ''), [detail]);
+
+  function applyLoadPreset(preset: LoadPreset) {
+    setLoad(preset.values);
+    setScenarioSettings((prev) => ({
+      ...prev,
+      ...resolveLinkedSettings(preset.settings ?? {}, settingDefaults),
+    }));
+
+    if (preset.values.mode === 'FIXED_USERS') {
       setShape('RAMP_HOLD');
     } else if (detail && !detail.manifest.loadShapes.includes(shape)) {
       setShape(detail.manifest.loadShapes[0] ?? 'RAMP_HOLD');
     }
+  }
+
+  function changeMode(next: LoadMode) {
+    const switched = switchLoadMode(
+      detail?.manifest.scenarioId ?? '',
+      { values: load, settings: scenarioSettings },
+      next,
+      settingDefaults,
+    );
+    setLoad(switched.values);
+    setScenarioSettings(switched.settings);
+    if (next === 'FIXED_USERS') setShape('RAMP_HOLD');
+  }
+
+  function changeNumberSetting(
+    item: ScenarioDetail['manifest']['settings'][number],
+    input: string,
+  ) {
+    setScenarioSettings((prev) => {
+      if (input === '' && isOptionalSetting(item)) {
+        const { [item.id]: _cleared, ...rest } = prev;
+        return rest;
+      }
+      return { ...prev, [item.id]: Number(input) };
+    });
   }
 
   function applyScenarioPreset(preset: ScenarioSettingPreset) {
@@ -237,112 +277,18 @@ export function NewRunPage() {
     }));
   }
 
-  const errors = useMemo<ValidationError[]>(() => {
-    const list: ValidationError[] = [];
+  const errors = useMemo<FieldError[]>(() => {
+    const list = [
+      ...validateCommonLoadSettings({ ...load, shape }),
+      ...validateScenarioSettings(visibleScenarioSettings, scenarioSettings),
+    ];
 
-    if (mode === 'FIXED_RATE') {
-      if (
-        Number.isNaN(requestsPerSecond) ||
-        requestsPerSecond < COMMON_LIMITS.requestsPerSecond.min ||
-        requestsPerSecond > COMMON_LIMITS.requestsPerSecond.max
-      ) {
-        list.push({
-          field: 'requestsPerSecond',
-          message: `초당 요청 수는 ${COMMON_LIMITS.requestsPerSecond.min}~${COMMON_LIMITS.requestsPerSecond.max} 범위여야 합니다.`,
-        });
-      }
-    }
-
-    if (mode === 'FIXED_USERS' && shape === 'DEADLINE_SURGE') {
-      list.push({
-        field: 'shape',
-        message: '마감 몰림 모양은 초당 요청 수 고정 방식에서만 선택할 수 있습니다.',
-      });
-    }
-
-    if (
-      Number.isNaN(virtualUsers) ||
-      virtualUsers < COMMON_LIMITS.virtualUsers.min ||
-      virtualUsers > COMMON_LIMITS.virtualUsers.max
-    ) {
-      list.push({
-        field: 'virtualUsers',
-        message: `가상 사용자 수는 ${COMMON_LIMITS.virtualUsers.min}~${COMMON_LIMITS.virtualUsers.max}명 범위여야 합니다.`,
-      });
-    }
-
-    if (
-      Number.isNaN(rampSeconds) ||
-      rampSeconds < COMMON_LIMITS.rampSeconds.min ||
-      rampSeconds > COMMON_LIMITS.rampSeconds.max
-    ) {
-      list.push({
-        field: 'rampSeconds',
-        message: `증가 시간은 ${COMMON_LIMITS.rampSeconds.min}~${COMMON_LIMITS.rampSeconds.max}초 범위여야 합니다.`,
-      });
-    }
-
-    if (
-      Number.isNaN(holdSeconds) ||
-      holdSeconds < COMMON_LIMITS.holdSeconds.min ||
-      holdSeconds > COMMON_LIMITS.holdSeconds.max
-    ) {
-      list.push({
-        field: 'holdSeconds',
-        message: `지속 시간은 ${COMMON_LIMITS.holdSeconds.min}~${COMMON_LIMITS.holdSeconds.max}초 범위여야 합니다.`,
-      });
-    }
-
-    if (
-      Number.isNaN(thinkTimeMillis) ||
-      thinkTimeMillis < COMMON_LIMITS.thinkTimeMillis.min ||
-      thinkTimeMillis > COMMON_LIMITS.thinkTimeMillis.max
-    ) {
-      list.push({
-        field: 'thinkTimeMillis',
-        message: `요청 간격은 ${COMMON_LIMITS.thinkTimeMillis.min}~${COMMON_LIMITS.thinkTimeMillis.max}ms 범위여야 합니다.`,
-      });
-    }
-
-    if (
-      Number.isNaN(repeat) ||
-      repeat < COMMON_LIMITS.repeat.min ||
-      repeat > COMMON_LIMITS.repeat.max
-    ) {
-      list.push({
-        field: 'repeat',
-        message: `반복 횟수는 ${COMMON_LIMITS.repeat.min}~${COMMON_LIMITS.repeat.max}회 범위여야 합니다.`,
-      });
-    }
-
-    for (const item of visibleScenarioSettings) {
-      if (item.type === 'INTEGER' || item.type === 'NUMBER') {
-        const raw = Number(scenarioSettings[item.id]);
-        if (Number.isNaN(raw)) {
-          list.push({ field: item.id, message: `${item.name} 값을 입력해 주세요.` });
-          continue;
-        }
-        if (item.minimum != null && raw < item.minimum) {
-          list.push({
-            field: item.id,
-            message: `${item.name}은(는) ${item.minimum}${item.unit ?? ''} 이상이어야 합니다.`,
-          });
-        }
-        if (item.maximum != null && raw > item.maximum) {
-          list.push({
-            field: item.id,
-            message: `${item.name}은(는) ${item.maximum}${item.unit ?? ''} 이하여야 합니다.`,
-          });
-        }
-      }
-    }
-
-    // 시나리오 특화 교차 검증 예시 (티켓 예매: 점유 유지 시간 < 지속 시간)
+    // 티켓 예매 교차 검증: 점유 유지 시간(설정) < 실험 지속 시간(부하)
     if (scenarioId === 'ticketing') {
-      const holdTtl = Number(scenarioSettings.holdTtlSeconds);
-      if (!Number.isNaN(holdTtl) && holdTtl >= holdSeconds) {
+      const seatHoldSeconds = Number(scenarioSettings.holdSeconds);
+      if (!Number.isNaN(seatHoldSeconds) && seatHoldSeconds >= load.holdSeconds) {
         list.push({
-          field: 'holdTtlSeconds',
+          field: 'holdSeconds',
           message: '점유 유지 시간은 실험 지속 시간보다 짧아야 합니다.',
         });
       }
@@ -415,30 +361,14 @@ export function NewRunPage() {
     });
 
     return list;
-  }, [
-    mode,
-    shape,
-    requestsPerSecond,
-    virtualUsers,
+  }, [load, shape, visibleScenarioSettings, scenarioSettings, scenarioId, faults]);
+
+  const estimatedTotalRequests = calculateEstimatedTotalRequests(load);
+  const maxBatchDurationSeconds = calculateMaxBatchDurationSeconds(
     rampSeconds,
     holdSeconds,
-    thinkTimeMillis,
     repeat,
-    visibleScenarioSettings,
-    scenarioSettings,
-    scenarioId,
-    faults,
-  ]);
-
-  const estimatedTotalRequests = useMemo(() => {
-    if (mode !== 'FIXED_RATE') return null;
-    const perRun = Math.round(
-      rampSeconds * requestsPerSecond * 0.5 + holdSeconds * requestsPerSecond,
-    );
-    return perRun * repeat;
-  }, [mode, rampSeconds, holdSeconds, requestsPerSecond, repeat]);
-
-  const maxBatchDurationSeconds = (rampSeconds + holdSeconds) * repeat;
+  );
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -672,16 +602,13 @@ export function NewRunPage() {
                 </span>
               </div>
               <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
-                {LOAD_PRESETS.map((preset) => {
-                  const matched = matchesLoadPreset(preset, {
-                    mode,
-                    requestsPerSecond,
-                    virtualUsers,
-                    rampSeconds,
-                    holdSeconds,
-                    thinkTimeMillis,
-                    repeat,
-                  });
+                {loadPresets.map((preset) => {
+                  const matched = matchesLoadPreset(
+                    preset,
+                    load,
+                    scenarioSettings,
+                    settingDefaults,
+                  );
                   return (
                     <button
                       key={preset.id}
@@ -716,7 +643,7 @@ export function NewRunPage() {
                 <div className="mt-1.5 grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setMode('FIXED_RATE')}
+                    onClick={() => changeMode('FIXED_RATE')}
                     className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
                       mode === 'FIXED_RATE'
                         ? 'border-indigo-500 bg-indigo-500/15 text-indigo-200'
@@ -727,10 +654,7 @@ export function NewRunPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setMode('FIXED_USERS');
-                      setShape('RAMP_HOLD');
-                    }}
+                    onClick={() => changeMode('FIXED_USERS')}
                     className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
                       mode === 'FIXED_USERS'
                         ? 'border-indigo-500 bg-indigo-500/15 text-indigo-200'
@@ -783,7 +707,7 @@ export function NewRunPage() {
                     id="rps"
                     type="number"
                     value={requestsPerSecond}
-                    onChange={(e) => setRequestsPerSecond(Number(e.target.value))}
+                    onChange={(e) => changeLoad({ requestsPerSecond: Number(e.target.value) })}
                     className="mt-1.5 w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:border-indigo-500 focus:outline-none"
                   />
                   <p className="mt-1 text-[11px] text-slate-500">
@@ -804,7 +728,7 @@ export function NewRunPage() {
                   id="vu"
                   type="number"
                   value={virtualUsers}
-                  onChange={(e) => setVirtualUsers(Number(e.target.value))}
+                  onChange={(e) => changeLoad({ virtualUsers: Number(e.target.value) })}
                   className="mt-1.5 w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:border-indigo-500 focus:outline-none"
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
@@ -824,7 +748,7 @@ export function NewRunPage() {
                   id="ramp"
                   type="number"
                   value={rampSeconds}
-                  onChange={(e) => setRampSeconds(Number(e.target.value))}
+                  onChange={(e) => changeLoad({ rampSeconds: Number(e.target.value) })}
                   className="mt-1.5 w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:border-indigo-500 focus:outline-none"
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
@@ -843,14 +767,14 @@ export function NewRunPage() {
                   id="hold"
                   type="number"
                   value={holdSeconds}
-                  onChange={(e) => setHoldSeconds(Number(e.target.value))}
+                  onChange={(e) => changeLoad({ holdSeconds: Number(e.target.value) })}
                   className="mt-1.5 w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:border-indigo-500 focus:outline-none"
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
                   허용: {COMMON_LIMITS.holdSeconds.min} ~ {COMMON_LIMITS.holdSeconds.max}초
                 </p>
-                {fieldError('holdSeconds') && (
-                  <p className="mt-1 text-xs text-rose-400">{fieldError('holdSeconds')}</p>
+                {fieldError('load.holdSeconds') && (
+                  <p className="mt-1 text-xs text-rose-400">{fieldError('load.holdSeconds')}</p>
                 )}
               </div>
 
@@ -862,7 +786,7 @@ export function NewRunPage() {
                   id="think"
                   type="number"
                   value={thinkTimeMillis}
-                  onChange={(e) => setThinkTimeMillis(Number(e.target.value))}
+                  onChange={(e) => changeLoad({ thinkTimeMillis: Number(e.target.value) })}
                   className="mt-1.5 w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:border-indigo-500 focus:outline-none"
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
@@ -881,7 +805,7 @@ export function NewRunPage() {
                   id="repeat"
                   type="number"
                   value={repeat}
-                  onChange={(e) => setRepeat(Number(e.target.value))}
+                  onChange={(e) => changeLoad({ repeat: Number(e.target.value) })}
                   className="mt-1.5 w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:border-indigo-500 focus:outline-none"
                 />
                 <p className="mt-1 text-[11px] text-slate-500">
@@ -977,12 +901,8 @@ export function NewRunPage() {
                       id={item.id}
                       type="number"
                       value={scenarioSettings[item.id] ?? ''}
-                      onChange={(e) =>
-                        setScenarioSettings((prev) => ({
-                          ...prev,
-                          [item.id]: Number(e.target.value),
-                        }))
-                      }
+                      placeholder={isOptionalSetting(item) ? '비우면 서비스 기본값' : undefined}
+                      onChange={(e) => changeNumberSetting(item, e.target.value)}
                       className="mt-1.5 w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:border-indigo-500 focus:outline-none"
                     />
                   )}

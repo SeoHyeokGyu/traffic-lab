@@ -108,7 +108,7 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
           ],
         },
         {
-          id: 'holdTtlSeconds',
+          id: 'holdSeconds',
           name: '점유 유지 시간',
           description: '실험 지속 시간보다 짧아야 점유 만료 후 재판매를 검증할 수 있습니다.',
           type: 'INTEGER',
@@ -117,6 +117,14 @@ export const MOCK_SCENARIO_DETAILS: Record<string, ScenarioDetail> = {
           minimum: 5,
           maximum: 120,
           constraintNote: '실험 지속 시간보다 짧아야 함',
+        },
+        {
+          id: 'dbPoolSize',
+          name: 'DB 커넥션 풀 크기',
+          type: 'INTEGER',
+          unit: '개',
+          minimum: 1,
+          maximum: 100,
         },
         {
           id: 'lockTimeoutSeconds',
