@@ -43,6 +43,8 @@ final class FakeScenarioServer implements AutoCloseable {
   private volatile String lastValidateRequest;
   private volatile String validateBody = "{\"valid\":true,\"errors\":[]}";
   private volatile Consumer<String> onRequest = r -> {};
+  private volatile int manifestStatus = 200;
+  private volatile Runnable onManifest = () -> {};
 
   FakeScenarioServer(String manifestPath) throws IOException {
     String manifestJson = manifestPath == null ? null : Files.readString(Path.of(manifestPath));
@@ -50,7 +52,10 @@ final class FakeScenarioServer implements AutoCloseable {
     server.createContext(
         "/internal/scenario/manifest",
         exchange -> {
-          if (manifestJson == null) {
+          onManifest.run();
+          if (manifestStatus != 200) {
+            respond(exchange, manifestStatus, "{}");
+          } else if (manifestJson == null) {
             respond(exchange, 404, "{}");
           } else {
             respond(exchange, 200, manifestJson);
@@ -101,6 +106,18 @@ final class FakeScenarioServer implements AutoCloseable {
 
   FakeScenarioServer faultPutStatus(int status) {
     faultPutStatus.set(status);
+    return this;
+  }
+
+  /** GET manifest 의 응답 코드. 200 이 아니면 manifest 를 주지 않는다. */
+  FakeScenarioServer manifestStatus(int status) {
+    manifestStatus = status;
+    return this;
+  }
+
+  /** GET manifest 에 응답하기 전에 부른다. 여기서 기다리면 느린 대상을 흉내 낸다. */
+  FakeScenarioServer onManifest(Runnable listener) {
+    onManifest = listener;
     return this;
   }
 

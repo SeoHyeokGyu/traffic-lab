@@ -135,7 +135,7 @@ Kafka 데이터(토픽 · 오프셋)는 `-v` 없이도 컨테이너를 지우면
 
 - Prometheus 대상에 `discovery-server`, `config-server`, `load-runner`가 없는 것은 정상이다. Eureka에 등록된 서비스만 수집한다.
 - 방금 띄웠으면 Eureka에 반영되기까지 늦을 수 있다. 빠진 것이 있으면 잠시 뒤에 다시 확인한다.
-- `/api/scenarios`의 `available: true`는 한 번 읽은 manifest가 캐시된 것일 수 있다. 서비스가 지금 떠 있는지는 `docker compose ps`로 본다.
+- `/api/scenarios`의 `available`은 조회할 때마다 다시 계산하지만, 응답이 없어도 Eureka에 등록이 남아 있으면 첫 실패에서 60초가 지난 뒤의 조회부터 `false`가 된다. 서비스가 지금 떠 있는지는 `docker compose ps`로 본다.
 
 대상 서비스 확인([대상 서비스를 붙이는 방법](../design/target-services.md) §6). 아래 `<서비스>`, `<시나리오>`, `<스키마>`는 `ticketing-service` · `ticketing` · `ticketing` 또는 `subscription-service` · `subscription` · `subscription`이다.
 

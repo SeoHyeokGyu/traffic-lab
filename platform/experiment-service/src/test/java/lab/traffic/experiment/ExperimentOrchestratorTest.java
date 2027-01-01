@@ -45,6 +45,7 @@ class ExperimentOrchestratorTest {
   private FakeScenarioServer server;
   private final InMemoryRunStore store = new InMemoryRunStore();
   private final List<ExperimentOrchestrator> started = new ArrayList<>();
+  private ScenarioRegistryService registry;
 
   @AfterEach
   void tearDown() {
@@ -713,6 +714,55 @@ class ExperimentOrchestratorTest {
     RunDetail running = persistedRun(RunState.RUNNING);
     // 기동 직후에는 Eureka 에 대상 인스턴스가 아직 없다.
     AtomicBoolean registered = new AtomicBoolean();
+    newOrchestrator(fastProperties(), new RunSseHub(), ticketingDiscovery(registered));
+    Thread.sleep(300);
+    registered.set(true);
+
+    awaitRequest("DELETE faults");
+    awaitRequest("POST reset");
+    assertThat(store.findTransitions(running.getRunId()))
+        .extracting(RunStore.RunTransition::to)
+        .containsExactly(RunState.FAILED);
+  }
+
+  @Test
+  void unavailableScenarioStillAcceptsAndCompletesRuns() throws Exception {
+    // available 은 화면 표시다. 등록은 대상의 validate 가 판단한다.
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST);
+    AtomicBoolean registered = new AtomicBoolean(true);
+    ExperimentOrchestrator orchestrator =
+        newOrchestrator(fastProperties(), new RunSseHub(), ticketingDiscovery(registered));
+    assertThat(ticketingAvailable()).isTrue();
+    registered.set(false);
+    assertThat(ticketingAvailable()).isFalse();
+
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+
+    assertThat(awaitTerminal(orchestrator, runId).getState()).isEqualTo(RunState.COMPLETED);
+  }
+
+  @Test
+  void runCompletesAfterItsScenarioBecomesUnavailable() throws Exception {
+    server = new FakeScenarioServer(FakeScenarioServer.TICKETING_MANIFEST).endConditionMet(false);
+    AtomicBoolean registered = new AtomicBoolean(true);
+    ExperimentOrchestrator orchestrator =
+        newOrchestrator(fastProperties(), new RunSseHub(), ticketingDiscovery(registered));
+    UUID runId = createRun(orchestrator, ticketingRequest(List.of()));
+    awaitState(orchestrator, runId, RunState.RUNNING);
+
+    registered.set(false);
+    assertThat(ticketingAvailable()).isFalse();
+    server.endConditionMet(true);
+
+    assertThat(awaitTerminal(orchestrator, runId).getState()).isEqualTo(RunState.COMPLETED);
+  }
+
+  private boolean ticketingAvailable() {
+    return registry.getScenario("ticketing").orElseThrow().getAvailable();
+  }
+
+  /** registered 가 참일 때만 이 서버를 ticketing-service 인스턴스로 알려 준다. */
+  private DiscoveryClient ticketingDiscovery(AtomicBoolean registered) {
     DiscoveryClient discovery = mock(DiscoveryClient.class);
     ServiceInstance instance =
         new DefaultServiceInstance(
@@ -722,16 +772,7 @@ class ExperimentOrchestratorTest {
             registered.get() && "ticketing-service".equals(call.getArgument(0))
                 ? List.of(instance)
                 : List.of());
-
-    newOrchestrator(fastProperties(), new RunSseHub(), discovery);
-    Thread.sleep(300);
-    registered.set(true);
-
-    awaitRequest("DELETE faults");
-    awaitRequest("POST reset");
-    assertThat(store.findTransitions(running.getRunId()))
-        .extracting(RunStore.RunTransition::to)
-        .containsExactly(RunState.FAILED);
+    return discovery;
   }
 
   @Test
@@ -797,7 +838,7 @@ class ExperimentOrchestratorTest {
     ObjectProvider<DiscoveryClient> provider = mock(ObjectProvider.class);
     when(provider.getIfAvailable()).thenReturn(discovery);
     String url = discovery == null ? server.baseUrl() : "";
-    ScenarioRegistryService registry = new ScenarioRegistryService(provider, http, url, url, "");
+    registry = new ScenarioRegistryService(provider, http, url, url, "");
     ExperimentOrchestrator orchestrator =
         new ExperimentOrchestrator(registry, sseHub, store, properties, http);
     orchestrator.start();
