@@ -11,7 +11,8 @@
 #
 # 폴더에 남는 파일 (저장소 밖에 둔다):
 #   host.csv        호스트 전체와 "다른 앱" 합계. 다른 앱은 합계와 개수만 적고 이름 · ID 는 어디에도 적지 않는다
-#   containers.csv  traffic-lab 컨테이너별 CPU · 스로틀 · 메모리
+#   containers.csv  traffic-lab 컨테이너별 CPU · 스로틀 · 메모리. anon · kernel · sock 은 memory.stat 의 값이고 스왑과 페이지 캐시가 들어 있지 않다.
+#                   커널에 없는 항목은 빈칸이다. 이 세 열이 없던 때의 폴더에 이어 쓰면 옛 열만 쓴다
 #   record.log      시작 · 끝 · 경고
 # CPU 단위는 코어다(1.000 = 코어 하나를 다 씀). 한 줄의 CPU 는 바로 앞 줄부터 그 줄까지의 평균이다.
 # 시작한 직후의 첫 줄은 비교할 앞 값이 없어 CPU 칸이 비어 있다.
@@ -29,6 +30,7 @@ CGROUP_DIR="${MEASURE_CGROUP_DIR:-/sys/fs/cgroup}"
 
 HOST_HEADER=time,epoch,elapsed_s,host_cpu_cores,other_cpu_cores,lab_cpu_cores,other_containers,lab_containers,unclassified_containers,mem_total_mib,mem_available_mib,swap_used_mib,pswpin_pages,pswpout_pages
 CONTAINER_HEADER=time,epoch,container,cpu_cores,nr_throttled,throttled_ms,memory_mib,memory_peak_mib
+MEMORY_STAT_HEADER=anon_mib,kernel_mib,sock_mib
 
 usage() {
   echo "usage: record-host.sh run|start|status|stop -o <dir> [-i interval_s] [-d duration_s]" >&2
@@ -126,6 +128,21 @@ read_container() {
   PREV_USAGE[$id]=$usage PREV_THROTTLED[$id]=$throttled PREV_THROTTLED_US[$id]=$throttled_us
 }
 
+# memory.stat 의 anon · kernel · sock 을 ",MiB,MiB,MiB" 로 REPLY 에 넣는다. 못 찾은 값은 빈칸이다.
+read_memory_stat() {
+  local line anon='' kernel='' sock=''
+  local -a lines=()
+  { mapfile -t lines < "$1/memory.stat"; } 2>/dev/null
+  for line in "${lines[@]}"; do
+    case "$line" in
+      'anon '*) anon=${line#* } ;;
+      'kernel '*) kernel=${line#* } ;;
+      'sock '*) sock=${line#* } ;;
+    esac
+  done
+  REPLY=",${anon:+$((anon / 1048576))},${kernel:+$((kernel / 1048576))},${sock:+$((sock / 1048576))}"
+}
+
 # 한 번 재어 한 줄을 쓴다. 첫 번째 호출은 기준값만 잡고 CPU 칸을 비운다.
 sample() {
   local now elapsed=0 limit=0 stamp epoch dir id mib_current mib_peak name mem_total mem_available swap_used
@@ -173,7 +190,9 @@ sample() {
           milli $((USED * 1000 / elapsed)); cpu=$REPLY
           throttled_ms=$((THROTTLED_US / 1000))
         fi
-        rows+="$stamp,$epoch,$name,$cpu,$THROTTLED,$throttled_ms,${mib_current:+$((mib_current / 1048576))},${mib_peak:+$((mib_peak / 1048576))}"$'\n'
+        REPLY=''
+        ((MEMORY_STAT == 0)) || read_memory_stat "$dir"
+        rows+="$stamp,$epoch,$name,$cpu,$THROTTLED,$throttled_ms,${mib_current:+$((mib_current / 1048576))},${mib_peak:+$((mib_peak / 1048576))}$REPLY"$'\n'
         ;;
     esac
   done
@@ -244,6 +263,9 @@ prepare_file() {
 
 # ---- 명령 ----
 
+# 0 이면 memory.stat 열을 쓰지 않는다.
+MEMORY_STAT=1
+
 STOP=0 SLEEP_PID=''
 # shellcheck disable=SC2329  # trap 이 부른다
 on_stop() { STOP=1; [[ -z "$SLEEP_PID" ]] || kill "$SLEEP_PID" 2>/dev/null; }
@@ -265,7 +287,12 @@ run() {
     flock -w 5 9 || die "already recording into $OUT"
     echo "$$" > "$OUT/record.lock"
     prepare_file host.csv "$HOST_HEADER"
-    prepare_file containers.csv "$CONTAINER_HEADER"
+    prepare_file containers.csv "$CONTAINER_HEADER,$MEMORY_STAT_HEADER"
+    # 머리글보다 칸이 많은 줄은 summarize.sh 가 버린다. 옛 폴더에는 옛 열만 쓴다.
+    if [[ "$(head -n 1 "$OUT/containers.csv")" == "$CONTAINER_HEADER" ]]; then
+      MEMORY_STAT=0
+      log "containers.csv has the old columns; memory.stat not recorded (use a new folder)"
+    fi
   fi
   trap on_stop TERM INT HUP
   log "started: interval ${INTERVAL}s, duration ${DURATION}s, pid $$"
