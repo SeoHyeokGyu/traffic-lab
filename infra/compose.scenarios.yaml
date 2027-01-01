@@ -42,7 +42,10 @@ services:
     image: ${IMAGE_REGISTRY:-ghcr.io/seohyeokgyu/traffic-lab}/ticketing-service:${TICKETING_SERVICE_IMAGE_TAG:-${IMAGE_TAG:-dev}}
     labels:
       lab.traffic.config: ${TICKETING_SERVICE_CONFIG_HASH:-dev}
+    # 과부하 때 스왑을 쓰지 않고 죽었다 다시 뜨게 한다. 값의 이유는 compose.platform.yaml 의 gateway 에 있다.
+    memswap_limit: 512m
     environment:
+      JAVA_OPTS: "-Xmx192m -XX:+ExitOnOutOfMemoryError"
       TICKETING_DB_PASSWORD: ${TICKETING_DB_PASSWORD:?infra/.env 에 TICKETING_DB_PASSWORD 를 넣는다}
 
   # 5.2 공모주 청약. target-db 계정 subscription (스키마 subscription).
