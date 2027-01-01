@@ -5,6 +5,7 @@ import {
   calculateEstimatedTotalRequests,
   calculateMaxBatchDurationSeconds,
   validateCommonLoadSettings,
+  validateScenarioSettings,
 } from './runValidation';
 
 function makeValidInput(
@@ -120,7 +121,7 @@ describe('validateCommonLoadSettings', () => {
     expect(errors.map((e) => e.field)).toEqual([
       'virtualUsers',
       'rampSeconds',
-      'holdSeconds',
+      'load.holdSeconds',
       'thinkTimeMillis',
       'repeat',
     ]);
@@ -135,6 +136,32 @@ describe('validateCommonLoadSettings', () => {
     );
 
     expect(errors.map((e) => e.field)).toEqual(['requestsPerSecond', 'repeat']);
+  });
+});
+
+describe('validateScenarioSettings', () => {
+  const optional = { id: 'dbPoolSize', name: '풀 크기', type: 'INTEGER', minimum: 1 } as const;
+  const required = {
+    ...optional,
+    id: 'seatCount',
+    name: '좌석 수',
+    defaultValue: 500,
+    maximum: 2000,
+  };
+
+  it('accepts an empty value only when the manifest has no default', () => {
+    expect(validateScenarioSettings([optional, { ...optional, defaultValue: null }], {})).toEqual(
+      [],
+    );
+    expect(validateScenarioSettings([required], {}).map((e) => e.field)).toEqual(['seatCount']);
+  });
+
+  it('checks the range of values that were entered', () => {
+    expect(
+      validateScenarioSettings([optional, required], { dbPoolSize: 0, seatCount: 2001 }).map(
+        (e) => e.field,
+      ),
+    ).toEqual(['dbPoolSize', 'seatCount']);
   });
 });
 
