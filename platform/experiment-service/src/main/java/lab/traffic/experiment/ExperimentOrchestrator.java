@@ -52,6 +52,16 @@ public class ExperimentOrchestrator {
 
   private static final Duration WORKER_STOP_TIMEOUT = Duration.ofSeconds(10);
 
+  private static final int RUNS_PER_PAGE = 20;
+
+  /** 등록 시각이 같아도 페이지를 넘길 때 순서가 바뀌지 않게 나머지로 고정한다. */
+  private static final Comparator<RunSummary> NEWEST_FIRST =
+      Comparator.comparing((RunSummary run) -> run.getCreatedAt().toInstant())
+          .thenComparing(
+              RunSummary::getBatchIndex, Comparator.nullsFirst(Comparator.naturalOrder()))
+          .thenComparing(RunSummary::getRunId)
+          .reversed();
+
   private final BlockingQueue<UUID> queue = new LinkedBlockingQueue<>();
   private final AtomicReference<KillSwitch> killSwitch =
       new AtomicReference<>(new KillSwitch(false));
@@ -147,17 +157,19 @@ public class ExperimentOrchestrator {
     }
   }
 
-  public RunPage listRuns(int page, int size) {
-    List<RunDetail> all =
+  /** 조건에 맞는 실험을 최신순으로 한 페이지 돌려준다. total 은 조건에 맞는 전체 수다. 음수 페이지는 첫 페이지로 본다. */
+  RunPage listRuns(RunFilter filter, int page) {
+    // 실행 중에도 상태가 바뀌므로 먼저 복사한다. 거른 상태와 돌려주는 상태가 같아야 한다.
+    List<RunSummary> matching =
         tracker.all().stream()
-            .map(StoredRun::detail)
-            .sorted(Comparator.comparing(RunDetail::getCreatedAt).reversed())
+            .map(stored -> toSummary(stored.detail()))
+            .filter(filter::matches)
+            .sorted(NEWEST_FIRST)
             .toList();
-    int from = Math.min(all.size(), Math.max(0, page) * size);
-    int to = Math.min(all.size(), from + size);
+    int number = Math.max(0, page);
     List<RunSummary> items =
-        all.subList(from, to).stream().map(ExperimentOrchestrator::toSummary).toList();
-    return new RunPage(items, page, size, all.size());
+        matching.stream().skip((long) number * RUNS_PER_PAGE).limit(RUNS_PER_PAGE).toList();
+    return new RunPage(items, number, RUNS_PER_PAGE, matching.size());
   }
 
   public Optional<RunDetail> getRun(UUID runId) {

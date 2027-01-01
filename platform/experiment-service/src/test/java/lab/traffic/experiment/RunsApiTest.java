@@ -75,7 +75,7 @@ class RunsApiTest {
   @BeforeEach
   void setUp() {
     TICKETING.validateResponse(200, VALID).delay("/validate", 0).onRequest(request -> {});
-    runsBefore = orchestrator.listRuns(0, 1).getTotal();
+    runsBefore = orchestrator.listRuns(RunFilter.NONE, 0).getTotal();
     validatesBefore = validateCalls();
   }
 
@@ -226,7 +226,7 @@ class RunsApiTest {
   // --- helpers ---
 
   private void assertNothingRegistered() {
-    assertThat(orchestrator.listRuns(0, 1).getTotal()).isEqualTo(runsBefore);
+    assertThat(orchestrator.listRuns(RunFilter.NONE, 0).getTotal()).isEqualTo(runsBefore);
   }
 
   private static long validateCalls() {

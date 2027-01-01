@@ -1,5 +1,6 @@
 package lab.traffic.experiment;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import lab.traffic.contract.model.CreateRunsRequest;
@@ -7,7 +8,10 @@ import lab.traffic.contract.model.MetricSample;
 import lab.traffic.contract.model.RunBatch;
 import lab.traffic.contract.model.RunDetail;
 import lab.traffic.contract.model.RunPage;
+import lab.traffic.contract.model.RunState;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.format.annotation.DateTimeFormat.ISO;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -38,8 +42,13 @@ class RunsController {
 
   @GetMapping
   RunPage listRuns(
-      @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-    return orchestrator.listRuns(page, size);
+      @RequestParam(required = false) String scenario,
+      @RequestParam(required = false) String strategy,
+      @RequestParam(required = false) RunState status,
+      @RequestParam(required = false) @DateTimeFormat(iso = ISO.DATE_TIME) OffsetDateTime from,
+      @RequestParam(required = false) @DateTimeFormat(iso = ISO.DATE_TIME) OffsetDateTime to,
+      @RequestParam(defaultValue = "0") int page) {
+    return orchestrator.listRuns(new RunFilter(scenario, strategy, status, from, to), page);
   }
 
   @GetMapping("/{runId}")
