@@ -4,6 +4,7 @@ import type {
   MetricSample,
   RunBatch,
   RunDetail,
+  RunListFilter,
   RunPage,
   RunSummary,
   ScenarioDetail,
@@ -17,7 +18,7 @@ import {
   getMockKillSwitch,
   getMockRecordingMap,
   getMockRunById,
-  getMockRuns,
+  getMockRunPage,
   getMockSafetyHistory,
   getMockScenarioDetail,
   getMockScenarios,
@@ -85,12 +86,13 @@ export const apiClient = {
     }
   },
 
-  async listRuns(page = 0): Promise<RunPage> {
-    if (USE_MOCK) {
-      const items = getMockRuns();
-      return { items, page, size: 20, total: items.length };
+  async listRuns(page = 0, filter: RunListFilter = {}): Promise<RunPage> {
+    if (USE_MOCK) return getMockRunPage(page, filter);
+    const query = new URLSearchParams({ page: String(page) });
+    for (const [name, value] of Object.entries(filter)) {
+      if (value) query.set(name, value);
     }
-    return fetchJson<RunPage>(`/api/runs?page=${page}`);
+    return fetchJson<RunPage>(`/api/runs?${query}`);
   },
 
   async getRun(runId: string): Promise<RunSummary | null> {

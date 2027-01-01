@@ -2,6 +2,8 @@ import type {
   CreateRunsRequest,
   KillSwitch,
   RunBatch,
+  RunListFilter,
+  RunPage,
   RunSummary,
   ScenarioDetail,
   ScenarioSummary,
@@ -804,6 +806,33 @@ export function getMockScenarioDetail(scenarioId: string): ScenarioDetail | null
 
 export function getMockRuns(): RunSummary[] {
   return mockRunsStore;
+}
+
+const MOCK_PAGE_SIZE = 20;
+
+/** 서버의 GET /api/runs 와 같은 규칙으로 거르고 자른다. */
+export function getMockRunPage(page: number, filter: RunListFilter = {}): RunPage {
+  const from = filter.from ? Date.parse(filter.from) : Number.NEGATIVE_INFINITY;
+  const to = filter.to ? Date.parse(filter.to) : Number.POSITIVE_INFINITY;
+  const matching = mockRunsStore
+    .filter((run) => {
+      const createdAt = Date.parse(run.createdAt);
+      return (
+        (!filter.scenario || run.scenarioId === filter.scenario) &&
+        (!filter.strategy || run.strategy.strategyId === filter.strategy) &&
+        (!filter.status || run.state === filter.status) &&
+        createdAt >= from &&
+        createdAt < to
+      );
+    })
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const start = page * MOCK_PAGE_SIZE;
+  return {
+    items: matching.slice(start, start + MOCK_PAGE_SIZE),
+    page,
+    size: MOCK_PAGE_SIZE,
+    total: matching.length,
+  };
 }
 
 export function getMockRunById(runId: string): RunSummary | null {
