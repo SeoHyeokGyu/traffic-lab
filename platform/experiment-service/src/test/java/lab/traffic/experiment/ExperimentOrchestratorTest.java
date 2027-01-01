@@ -699,7 +699,7 @@ class ExperimentOrchestratorTest {
     assertThat(recovered.getState()).isEqualTo(RunState.FAILED);
     assertThat(recovered.getEndReason().getCode()).isEqualTo(EndReason.CodeEnum.LOAD_ERROR);
     assertThat(restarted.getRun(completed).orElseThrow().getState()).isEqualTo(RunState.COMPLETED);
-    assertThat(restarted.listRuns(0, 20).getTotal()).isEqualTo(2);
+    assertThat(restarted.listRuns(RunFilter.NONE, 0).getTotal()).isEqualTo(2);
     assertThat(store.findTransitions(running.getRunId()))
         .extracting(RunStore.RunTransition::from, RunStore.RunTransition::to)
         .containsExactly(tuple(RunState.RUNNING, RunState.FAILED));

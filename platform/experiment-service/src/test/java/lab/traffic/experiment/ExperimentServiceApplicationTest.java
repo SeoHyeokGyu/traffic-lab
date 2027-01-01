@@ -35,6 +35,6 @@ class ExperimentServiceApplicationTest {
   void startsWithPlatformDbSchema() {
     assertThat(jdbc.sql("select count(*) from run_state_transition").query(Long.class).single())
         .isZero();
-    assertThat(orchestrator.listRuns(0, 20).getTotal()).isZero();
+    assertThat(orchestrator.listRuns(RunFilter.NONE, 0).getTotal()).isZero();
   }
 }

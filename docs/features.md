@@ -220,6 +220,11 @@ stateDiagram-v2
 
 **API (초안)**
 - `GET /api/runs?scenario=&strategy=&status=&from=&to=&page=` 이력 목록
+  - 조건은 모두 맞아야 하고(AND), 빈 값은 조건이 없는 것으로 본다. `total`은 조건에 맞는 전체 수다.
+  - `strategy`는 전략 id(`strategyId`)다. `from`은 등록 시각(`createdAt`)이 그 시각 이후(같은 시각 포함), `to`는 그 시각 전(같은 시각 제외)이다.
+  - 시각은 시간대가 있는 ISO 8601이다(`2027-01-01T00:00:00Z`). `+09:00`의 `+`는 `%2B`로 보낸다. 형식이나 `status`가 틀리면 400이다.
+  - 한 페이지는 20건으로 고정이고, 등록 시각이 늦은 것부터 나온다. 반복 묶음도 실험 단위로 거르므로 조건에 맞는 실험만 나온다.
+  - 실행자 · 녹화 여부 필터와 지표 정렬은 아직 API에 없다.
 - `GET /api/runs/{runId}` 결과 상세 (설정, 요약 지표, 검증 결과, 종료 사유)
 - `GET /api/runs/{runId}/metrics` 1초 단위 시계열 전체
 - `DELETE /api/runs/{runId}` 관리자만
